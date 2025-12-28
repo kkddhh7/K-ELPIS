@@ -2,11 +2,13 @@
 // Created by zeraph on 24‏/1‏/2021.
 //
 
-#include <thread>
 #include "Node.h"
+
 #include "hnswlib/hnswlib.h"
-#include <limits.h>
+
 #include <cstring>
+#include <limits.h>
+#include <thread>
 
 using namespace std;
 
@@ -23,7 +25,8 @@ Node::~Node() {
         }
         free(this->node_segment_sketches);
     }
-    if (this->node_points) free(this->node_points);
+    if (this->node_points)
+        free(this->node_points);
 
     // horizontal sketches (누수 방지)
     if (this->hs_node_segment_sketches) {
@@ -32,49 +35,49 @@ Node::~Node() {
         }
         free(this->hs_node_segment_sketches);
     }
-    if (this->hs_node_points) free(this->hs_node_points);
+    if (this->hs_node_points)
+        free(this->hs_node_points);
 
-    if (hnswmetric) { delete hnswmetric; hnswmetric = nullptr; }
+    if (hnswmetric) {
+        delete hnswmetric;
+        hnswmetric = nullptr;
+    }
 
     if (is_leaf) {
-        if (leafgraph) { delete leafgraph; leafgraph = nullptr; }
-        if (this->filename) { free(this->filename); this->filename = nullptr; }
+        if (leafgraph) {
+            delete leafgraph;
+            leafgraph = nullptr;
+        }
+        if (this->filename) {
+            free(this->filename);
+            this->filename = nullptr;
+        }
     } else {
-        if (this->split_policy) { free(this->split_policy); this->split_policy = nullptr; }
+        if (this->split_policy) {
+            free(this->split_policy);
+            this->split_policy = nullptr;
+        }
 
-        if (left_child)  { delete left_child;  left_child  = nullptr; }
-        if (right_child) { delete right_child; right_child = nullptr; }
+        if (left_child) {
+            delete left_child;
+            left_child = nullptr;
+        }
+        if (right_child) {
+            delete right_child;
+            right_child = nullptr;
+        }
     }
 };
 
 Node::Node() noexcept
-  : right_child(nullptr),
-    left_child(nullptr),
-    parent(nullptr),
-    leafgraph(nullptr),
-    hnswmetric(nullptr),
-    node_segment_split_policies(nullptr),
-    num_node_segment_split_policies(2),
-    range(0),
-    level(0),
-    is_left(false),
-    is_leaf(true),
-    split_policy(nullptr),
-    node_points(nullptr),
-    hs_node_points(nullptr),
-    num_node_points(0),
-    num_hs_node_points(0),
-    node_segment_sketches(nullptr),
-    hs_node_segment_sketches(nullptr),
-    file_buffer(nullptr),
-    node_size(0),
-    filename(nullptr),
-    is_hnswed(false) {}
+    : right_child(nullptr), left_child(nullptr), parent(nullptr), leafgraph(nullptr),
+      hnswmetric(nullptr), node_segment_split_policies(nullptr), num_node_segment_split_policies(2),
+      range(0), level(0), is_left(false), is_leaf(true), split_policy(nullptr),
+      node_points(nullptr), hs_node_points(nullptr), num_node_points(0), num_hs_node_points(0),
+      node_segment_sketches(nullptr), hs_node_segment_sketches(nullptr), file_buffer(nullptr),
+      node_size(0), filename(nullptr), is_hnswed(false) {}
 
-Node::Node(Index *index, FILE *file, Node * parent) 
-    : Node() 
-{
-
+Node::Node(Index *index, FILE *file, Node *parent) : Node() {
 
     fread(&is_leaf, sizeof(unsigned char), 1, file);
     fread(&(this->node_size), sizeof(unsigned int), 1, file);
@@ -84,22 +87,24 @@ Node::Node(Index *index, FILE *file, Node * parent)
     if (!is_leaf) {
 
         this->split_policy = nullptr;
-        this->split_policy = static_cast<struct node_split_policy *>(malloc_index(sizeof(node_split_policy)));
+        this->split_policy =
+            static_cast<struct node_split_policy *>(malloc_index(sizeof(node_split_policy)));
         fread(this->split_policy, sizeof(node_split_policy), 1, file);
 
         fread(&(this->num_node_points), sizeof(short), 1, file);
 
         this->node_points = nullptr;
-        this->node_points = static_cast<short *>(malloc_index(sizeof(short) * this->num_node_points));
+        this->node_points =
+            static_cast<short *>(malloc_index(sizeof(short) * this->num_node_points));
         fread(this->node_points, sizeof(short), this->num_node_points, file);
         this->node_segment_sketches = nullptr;
-        this->node_segment_sketches = static_cast<segment_sketch *>(malloc_index(
-                sizeof(segment_sketch) * this->num_node_points));
+        this->node_segment_sketches = static_cast<segment_sketch *>(
+            malloc_index(sizeof(segment_sketch) * this->num_node_points));
         for (int i = 0; i < this->num_node_points; ++i) {
             fread(&(this->node_segment_sketches[i].num_indicators), sizeof(int), 1, file);
             this->node_segment_sketches[i].indicators = nullptr;
-            this->node_segment_sketches[i].indicators = static_cast<ts_type *>(malloc_index(
-                    sizeof(ts_type) * this->node_segment_sketches[i].num_indicators));
+            this->node_segment_sketches[i].indicators = static_cast<ts_type *>(
+                malloc_index(sizeof(ts_type) * this->node_segment_sketches[i].num_indicators));
             fread(this->node_segment_sketches[i].indicators, sizeof(ts_type),
                   this->node_segment_sketches[i].num_indicators, file);
         }
@@ -108,23 +113,19 @@ Node::Node(Index *index, FILE *file, Node * parent)
         this->is_leaf = 0;
         this->filename = nullptr;
 
-
         Node::num_internal_node++;
-    }
-    else {
+    } else {
 
         this->is_leaf = 1;
 
-//        this->fileBufferInit();
-//        this->file_buffer->disk_count = this->node_size;
+        //        this->fileBufferInit();
+        //        this->file_buffer->disk_count = this->node_size;
         this->file_buffer = nullptr;
 
         int filename_size = 0;
         fread(&filename_size, sizeof(int), 1, file);
 
-
         this->is_hnswed = (filename_size > 0);
-
 
         if (filename_size > 0) {
 
@@ -135,24 +136,25 @@ Node::Node(Index *index, FILE *file, Node * parent)
             fread(&(this->num_node_points), sizeof(short), 1, file);
 
             this->node_points = nullptr;
-            this->node_points = static_cast<short *>(malloc_index(sizeof(short) * this->num_node_points));
+            this->node_points =
+                static_cast<short *>(malloc_index(sizeof(short) * this->num_node_points));
             fread(this->node_points, sizeof(short), this->num_node_points, file);
 
-
             this->node_segment_sketches = nullptr;
-            this->node_segment_sketches = static_cast<segment_sketch *>(malloc_index(
-                    sizeof(segment_sketch) * this->num_node_points));
+            this->node_segment_sketches = static_cast<segment_sketch *>(
+                malloc_index(sizeof(segment_sketch) * this->num_node_points));
 
             for (int i = 0; i < this->num_node_points; ++i) {
                 fread(&(this->node_segment_sketches[i].num_indicators), sizeof(int), 1, file);
                 this->node_segment_sketches[i].indicators = nullptr;
-                this->node_segment_sketches[i].indicators = static_cast<ts_type *>(malloc_index(
-                        sizeof(ts_type) * this->node_segment_sketches[i].num_indicators));
+                this->node_segment_sketches[i].indicators = static_cast<ts_type *>(
+                    malloc_index(sizeof(ts_type) * this->node_segment_sketches[i].num_indicators));
                 fread(this->node_segment_sketches[i].indicators, sizeof(ts_type),
                       this->node_segment_sketches[i].num_indicators, file);
             }
             //loadGraph(index);
-            if(node_size > max_leaf_size)max_leaf_size = node_size;
+            if (node_size > max_leaf_size)
+                max_leaf_size = node_size;
         } else {
             this->filename = nullptr;
             this->node_size = 0;
@@ -160,10 +162,11 @@ Node::Node(Index *index, FILE *file, Node * parent)
         //this->leafToString(index->index_setting->max_leaf_size);
 
         Node::num_leaf_node++;
-        if (this->id >= next_leaf_uid) next_leaf_uid = this->id + 1;
+        if (this->id >= next_leaf_uid)
+            next_leaf_uid = this->id + 1;
     }
 
-    this->parent = parent ;
+    this->parent = parent;
     if (!is_leaf) {
         this->left_child = new Node(index, file, this);
         this->right_child = new Node(index, file, this);
@@ -193,41 +196,41 @@ enum response Node::fileBufferInit() {
     this->file_buffer->ids_disk_count = 0;
 
     return SUCCESS;
-
 }
 
 void Node::leafToGraph(Index *index) {
 
     if (!this->is_hnswed) {
-        size_t *ids = nullptr;                             // NEW
-        ts_type **rec = this->getTSWithIDs(index, &ids);   // NEW
+        size_t *ids = nullptr;                           // NEW
+        ts_type **rec = this->getTSWithIDs(index, &ids); // NEW
         //ts_type **rec = this->getTS(index);
         if (rec != nullptr && ids != nullptr) {
             //since we copied value from buffered_file, we can free the memory
-//            for(int i=0;i<this->file_buffer->buffered_list_size;i++)free(this->file_buffer->buffered_list[i]);
+            //            for(int i=0;i<this->file_buffer->buffered_list_size;i++)free(this->file_buffer->buffered_list[i]);
             free(this->file_buffer->buffered_list);
-            this->file_buffer->buffered_list = nullptr;//we still can do better by deleting the file buffer, but no problem for the moment
-            
+            this->file_buffer->buffered_list =
+                nullptr; //we still can do better by deleting the file buffer, but no problem for the moment
+
             if (this->file_buffer->ids_buffered_list) {
                 free(this->file_buffer->ids_buffered_list);
                 this->file_buffer->ids_buffered_list = nullptr;
                 this->file_buffer->ids_buffered_count = 0;
             }
 
-
             char *index_full_filename = this->getLeafGraphFullFileName(index);
 
             this->hnswmetric = new hnswlib::L2Space(index->index_setting->timeseries_size);
 
-            auto *appr_alg = new HierarchicalNSW<ts_type>(this->hnswmetric, this->node_size, index->index_setting->M,
+            auto *appr_alg = new HierarchicalNSW<ts_type>(this->hnswmetric, this->node_size,
+                                                          index->index_setting->M,
                                                           index->index_setting->efconstruction);
             appr_alg->addPoint((void *)(rec[0]), (labeltype)(ids[0]));
             free(rec[0]);
 #pragma omp parallel for
-                for (int i = 1; i < this->node_size; i++) {
-                    appr_alg->addPoint((void *)(rec[i]), (labeltype)(ids[i]));
-                    free(rec[i]);
-                }
+            for (int i = 1; i < this->node_size; i++) {
+                appr_alg->addPoint((void *)(rec[i]), (labeltype)(ids[i]));
+                free(rec[i]);
+            }
 
             if (index->leaf_writer) {
                 uint32_t leaf_id = (uint32_t)this->id;
@@ -245,16 +248,14 @@ void Node::leafToGraph(Index *index) {
             hnswmetric = nullptr;
 
             this->is_hnswed = true;
-            cout << "[Graphing] Leaf " << this->filename << " has been graph-structured in " << index_full_filename
-                 << endl;
+            cout << "[Graphing] Leaf " << this->filename << " has been graph-structured in "
+                 << index_full_filename << endl;
             free(index_full_filename);
         } else {
             throw std::runtime_error("GetTS() returns nullptr!");
         }
     }
 }
-
-
 
 bool Node::clearFileBuffer(Index *index) {
     if ((this->file_buffer) == nullptr) {
@@ -273,12 +274,11 @@ bool Node::clearFileBuffer(Index *index) {
             free(this->file_buffer->ids_buffered_list);
         }
         this->file_buffer->ids_buffered_list = nullptr;
-        this->file_buffer->ids_buffered_count = 0;   // NEW
+        this->file_buffer->ids_buffered_count = 0; // NEW
     }
 
     return SUCCESS;
 }
-
 
 bool Node::node_split_policy_route_to_left(ts_type *query_ts) const {
     segment_sketch series_segment_sketch;
@@ -286,7 +286,9 @@ bool Node::node_split_policy_route_to_left(ts_type *query_ts) const {
     series_segment_sketch.indicators = static_cast<ts_type *>(malloc_search(sizeof(ts_type) * 2));
 
     if (series_segment_sketch.indicators == nullptr) {
-        fprintf(stderr, "Error in Node.cpp: Could not allocate memory for series segment sketch indicators.\n");
+        fprintf(
+            stderr,
+            "Error in Node.cpp: Could not allocate memory for series segment sketch indicators.\n");
         exit(-1);
     }
 
@@ -295,109 +297,101 @@ bool Node::node_split_policy_route_to_left(ts_type *query_ts) const {
     node_split_policy policy = *this->split_policy;
     boolean route_to_left = false;
     // calc mean and std of segment used in H-split for ts
-    if (!series_segment_sketch_do_sketch(&series_segment_sketch, query_ts, policy.split_from, policy.split_to)) {
+    if (!series_segment_sketch_do_sketch(&series_segment_sketch, query_ts, policy.split_from,
+                                         policy.split_to)) {
         fprintf(stderr, "Error in Node.cpp: Could not calculate the series segment sketch .\n");
         exit(-1);
     }
 
-
-    if (series_segment_sketch.indicators[policy.indicator_split_idx] < policy.indicator_split_value) {
+    if (series_segment_sketch.indicators[policy.indicator_split_idx] <
+        policy.indicator_split_value) {
         route_to_left = true;
     }
 
     free(series_segment_sketch.indicators);
     return route_to_left;
-
 }
 
-bool Node::series_segment_sketch_do_sketch(segment_sketch *pSketch, ts_type *series, short fromIdx, short toIdx) {
+bool Node::series_segment_sketch_do_sketch(segment_sketch *pSketch, ts_type *series, short fromIdx,
+                                           short toIdx) {
 
 #ifdef __DO_SSE__
     calc_mean_stdev_SIMD(series, fromIdx, toIdx, &pSketch->indicators[0], &pSketch->indicators[1]);
 #else
-    calc_mean_stdev(series, fromIdx, toIdx,&pSketch->indicators[0], &pSketch->indicators[1]);
+    calc_mean_stdev(series, fromIdx, toIdx, &pSketch->indicators[0], &pSketch->indicators[1]);
 #endif
     return true;
-
 }
 
-
-
-ts_type Node::calculate_node_min_distance(Index *index, ts_type *query, querying_stats & stats) {
-//    auto stime = std::chrono::high_resolution_clock::now();
-    ts_type temp_dist,temp, sum = 0,tic,toc;
+ts_type Node::calculate_node_min_distance(Index *index, ts_type *query, querying_stats &stats) {
+    //    auto stime = std::chrono::high_resolution_clock::now();
+    ts_type temp_dist, temp, sum = 0, tic, toc;
     short *points = this->node_points;
-    short start =0;
+    short start = 0;
 
+    auto *mean_per_segment =
+        static_cast<ts_type *>(malloc_search(sizeof(ts_type) * this->num_node_points));
+    auto *stdev_per_segment =
+        static_cast<ts_type *>(malloc_search(sizeof(ts_type) * this->num_node_points));
 
+    //FASTEST
 
-    auto *mean_per_segment = static_cast<ts_type *>(malloc_search(sizeof(ts_type) * this->num_node_points));
-    auto *stdev_per_segment = static_cast<ts_type *>(malloc_search(sizeof(ts_type) * this->num_node_points));
-
-//FASTEST
-
-    for (int i =0 ; i < this->num_node_points; i++) {
+    for (int i = 0; i < this->num_node_points; i++) {
 #ifdef __DO_SSE__
-        calc_mean_stdev_SIMD(query,start, node_points[i], mean_per_segment+i,stdev_per_segment+i);
+        calc_mean_stdev_SIMD(query, start, node_points[i], mean_per_segment + i,
+                             stdev_per_segment + i);
 #else
-        calc_mean_stdev(query, start, node_points[i], mean_per_segment + i,stdev_per_segment + i);
+        calc_mean_stdev(query, start, node_points[i], mean_per_segment + i, stdev_per_segment + i);
 #endif
 
-        start =  node_points[i];
+        start = node_points[i];
         //use mean and standard deviation to estimate the distance
         temp_dist = 0;
-
-
 
         tic = stdev_per_segment[i] - this->node_segment_sketches[i].indicators[2];
         toc = stdev_per_segment[i] - this->node_segment_sketches[i].indicators[3];
 
-
-
-       if((tic >0) == (toc > 0)) {
-            temp = fmin(fabs(tic),fabs(toc));
+        if ((tic > 0) == (toc > 0)) {
+            temp = fmin(fabs(tic), fabs(toc));
             temp_dist += temp * temp;
 
-//              temp_dist+=fmin(fabs(tic),fabs(toc));
+            //              temp_dist+=fmin(fabs(tic),fabs(toc));
         }
 
         tic = mean_per_segment[i] - this->node_segment_sketches[i].indicators[0];
         toc = mean_per_segment[i] - this->node_segment_sketches[i].indicators[1];
 
-        if((tic >0) == (toc > 0)) {
-            temp = fmin(fabs(tic),fabs(toc));
+        if ((tic > 0) == (toc > 0)) {
+            temp = fmin(fabs(tic), fabs(toc));
             temp_dist += temp * temp;
-//            temp_dist+=fmin(fabs(tic),fabs(toc));
+            //            temp_dist+=fmin(fabs(tic),fabs(toc));
         }
         sum += temp_dist * get_segment_length(points, i);
     }
-
-
 
     free(mean_per_segment);
     free(stdev_per_segment);
 
     return sum;
-
 }
-
 
 Node *Node::rootNodeInit(Setting *settings, bool print_info) {
     Node *node = leafNodeInit();
     unsigned short ts_length = settings->timeseries_size;
     unsigned short segment_size = settings->init_segments;
 
-    node->node_segment_split_policies = static_cast<node_segment_split_policy *>(malloc_index(
-            sizeof(node_segment_split_policy) * 2));
+    node->node_segment_split_policies = static_cast<node_segment_split_policy *>(
+        malloc_index(sizeof(node_segment_split_policy) * 2));
 
     if (node->node_segment_split_policies == nullptr) {
-        cerr << "Error in Node.cpp: Could not allocate memory for root node segment split policies." << endl;
+        cerr << "Error in Node.cpp: Could not allocate memory for root node segment split policies."
+             << endl;
         exit(-1);
     }
 
-    node->node_segment_split_policies[0].indicator_split_idx = 0;  //Mean
-    node->node_segment_split_policies[1].indicator_split_idx = 1;  //Stdev
-    node->num_node_segment_split_policies = 2;  //Stdev and Mean
+    node->node_segment_split_policies[0].indicator_split_idx = 0; //Mean
+    node->node_segment_split_policies[1].indicator_split_idx = 1; //Stdev
+    node->num_node_segment_split_policies = 2;                    //Stdev and Mean
 
     //calc the split points by segmentSize
     short *split_points = nullptr;
@@ -425,27 +419,19 @@ Node *Node::rootNodeInit(Setting *settings, bool print_info) {
 
     node->internalToString();
     return node;
-
-
 }
 
 inline void Node::internalToString() {
     //   auto splitwith = (this->split_policy->indicator_split_idx==0)?"Mean" : "Stdev";
-    cout << "[Internal Loading] Node id : " << this->id
-         << "; Node size " <<
-         this->node_size << "; Level " <<
-         this->level << "; Num segments " <<
-         this->num_node_points << endl;
+    cout << "[Internal Loading] Node id : " << this->id << "; Node size " << this->node_size
+         << "; Level " << this->level << "; Num segments " << this->num_node_points << endl;
 }
 
 inline void Node::leafToString(unsigned int leaf_size) {
-    cout << "[Leaf Loading] Node id : " << this->id
-         << "; Node size " << this->node_size
-         << "; Level " << this->level
-         << "; Num segments " << this->num_node_points
-         << "; Filename " << this->filename
-         << "; Ratio " << float(this->node_size) / float(leaf_size)
-         << "%" << endl;
+    cout << "[Leaf Loading] Node id : " << this->id << "; Node size " << this->node_size
+         << "; Level " << this->level << "; Num segments " << this->num_node_points << "; Filename "
+         << this->filename << "; Ratio " << float(this->node_size) / float(leaf_size) << "%"
+         << endl;
 }
 
 bool Node::node_init_segments(const short *split_points, unsigned short segment_size) {
@@ -465,41 +451,47 @@ bool Node::node_init_segments(const short *split_points, unsigned short segment_
     this->hs_node_points = nullptr;
     this->hs_node_points = static_cast<short *>(malloc(sizeof(short) * segment_size * 2));
     if (this->hs_node_points == nullptr) {
-        cerr << "Error in node_init_segments(): Could not allocate memory for hs node points." << endl;
+        cerr << "Error in node_init_segments(): Could not allocate memory for hs node points."
+             << endl;
         return FAILURE;
     }
 
     int min_length = 1; //mininum length of new segment = 1
 
-    calc_hs_split_points(this->hs_node_points, &this->num_hs_node_points, this->node_points, segment_size, min_length);
+    calc_hs_split_points(this->hs_node_points, &this->num_hs_node_points, this->node_points,
+                         segment_size, min_length);
 
     //allocate mem for array of sketches
 
-
     this->node_segment_sketches = nullptr;
-    this->node_segment_sketches = static_cast<segment_sketch *>(malloc(sizeof(segment_sketch) * segment_size));
+    this->node_segment_sketches =
+        static_cast<segment_sketch *>(malloc(sizeof(segment_sketch) * segment_size));
     if (this->node_segment_sketches == nullptr) {
-        cerr << "Error in node_init_segments(): Could not allocate memory for node segment sketches." << endl;
+        cerr
+            << "Error in node_init_segments(): Could not allocate memory for node segment sketches."
+            << endl;
         return FAILURE;
     }
 
-
     this->hs_node_segment_sketches = nullptr;
-    this->hs_node_segment_sketches = static_cast<segment_sketch *>(malloc(
-            sizeof(segment_sketch) * this->num_hs_node_points));
+    this->hs_node_segment_sketches =
+        static_cast<segment_sketch *>(malloc(sizeof(segment_sketch) * this->num_hs_node_points));
     if (this->hs_node_segment_sketches == nullptr) {
-        cerr << "Error in node_init_segments(): Could not allocate memory for hs node segment sketches." << endl;
+        cerr << "Error in node_init_segments(): Could not allocate memory for hs node segment "
+                "sketches."
+             << endl;
         return FAILURE;
     }
 
     //allocate memory for vertical indicators
     for (int i = 0; i < segment_size; ++i) {
         this->node_segment_sketches[i].indicators = nullptr;
-        this->node_segment_sketches[i].indicators = static_cast<ts_type *>(malloc(
-                sizeof(ts_type) * 4)); //node segment has 4 indicators
+        this->node_segment_sketches[i].indicators =
+            static_cast<ts_type *>(malloc(sizeof(ts_type) * 4)); //node segment has 4 indicators
 
         if (this->node_segment_sketches[i].indicators == nullptr) {
-            cerr << "Error in node_init_segments(): Could not allocate memory for node segment sketch indicator."
+            cerr << "Error in node_init_segments(): Could not allocate memory for node segment "
+                    "sketch indicator."
                  << endl;
             return FAILURE;
         }
@@ -509,15 +501,16 @@ bool Node::node_init_segments(const short *split_points, unsigned short segment_
         this->node_segment_sketches[i].indicators[2] = -FLT_MAX;
         this->node_segment_sketches[i].indicators[3] = FLT_MAX;
         this->node_segment_sketches[i].num_indicators = 4;
-    }//sketches Z init with +/- INF
+    } //sketches Z init with +/- INF
 
     //allocate memory for horizontal indicators
     for (int i = 0; i < this->num_hs_node_points; ++i) {
         this->hs_node_segment_sketches[i].indicators = nullptr;
-        this->hs_node_segment_sketches[i].indicators = static_cast<ts_type *>(malloc(
-                sizeof(ts_type) * 4)); //node segment has 4 indicators
+        this->hs_node_segment_sketches[i].indicators =
+            static_cast<ts_type *>(malloc(sizeof(ts_type) * 4)); //node segment has 4 indicators
         if (this->hs_node_segment_sketches[i].indicators == nullptr) {
-            cerr << "Error in node_init_segments(): Could not allocate memory for hs node segment sketch indicator."
+            cerr << "Error in node_init_segments(): Could not allocate memory for hs node segment "
+                    "sketch indicator."
                  << endl;
             return FAILURE;
         }
@@ -526,17 +519,17 @@ bool Node::node_init_segments(const short *split_points, unsigned short segment_
         this->hs_node_segment_sketches[i].indicators[2] = -FLT_MAX;
         this->hs_node_segment_sketches[i].indicators[3] = FLT_MAX;
         this->hs_node_segment_sketches[i].num_indicators = 4;
-    }  // sketches Z init of each possible 2 new segments after v split
+    } // sketches Z init of each possible 2 new segments after v split
 
     return SUCCESS;
-
 }
 
 bool Node::create_node_filename(Setting *settings) {
     int i;
 
     this->filename = static_cast<char *>(malloc(
-            sizeof(char) * (settings->max_filename_size)));//max filename size are max size for meta data of leafs
+        sizeof(char) *
+        (settings->max_filename_size))); //max filename size are max size for meta data of leafs
 
     int l = 0;
     l += sprintf(this->filename + l, "%02d", this->num_node_points);
@@ -563,8 +556,6 @@ bool Node::create_node_filename(Setting *settings) {
 
         l += sprintf(this->filename + l, "_(%d,%d,%g)", policy->split_from, policy->split_to,
                      policy->indicator_split_value);
-
-
     }
 
     // If its level is 0 then it is a root
@@ -582,7 +573,6 @@ Node *Node::leafNodeInit() {
     return node;
 }
 
-
 void Node::updateStatistics(ts_type *ts_new) {
 
     //update vertical node_segment_sketch
@@ -590,10 +580,10 @@ void Node::updateStatistics(ts_type *ts_new) {
         if (!node_segment_sketch_update_sketch(&this->node_segment_sketches[i], ts_new,
                                                get_segment_start(this->node_points, i),
                                                get_segment_end(this->node_points, i))) {
-            fprintf(stderr, "Error in Node.cpp:  Could not update vertical sketch for node segment.\n");
+            fprintf(stderr,
+                    "Error in Node.cpp:  Could not update vertical sketch for node segment.\n");
             exit(-1);
         }
-
     }
 
     //update horizontal node_segment_sketch
@@ -601,53 +591,58 @@ void Node::updateStatistics(ts_type *ts_new) {
         if (!node_segment_sketch_update_sketch(&this->hs_node_segment_sketches[i], ts_new,
                                                get_segment_start(this->hs_node_points, i),
                                                get_segment_end(this->hs_node_points, i))) {
-            fprintf(stderr, "Error in Node.cpp:  Could not update horizontal sketch for node segment.\n");
+            fprintf(stderr,
+                    "Error in Node.cpp:  Could not update horizontal sketch for node segment.\n");
             exit(-1);
         }
-
     }
 
     ++this->node_size;
 }
 
-bool Node::node_segment_sketch_update_sketch(struct segment_sketch *node_segment_sketch, ts_type *series, short fromIdx,
-                                             short toIdx) {
+bool Node::node_segment_sketch_update_sketch(struct segment_sketch *node_segment_sketch,
+                                             ts_type *series, short fromIdx, short toIdx) {
 
     segment_sketch series_segment_sketch;
 
     series_segment_sketch.indicators = nullptr;
     series_segment_sketch.indicators = static_cast<ts_type *>(malloc(sizeof(ts_type) * 2));
     if (series_segment_sketch.indicators == nullptr) {
-        fprintf(stderr, "Error in Node.cpp: Could not allocate memory for series segment sketch indicators.\n");
+        fprintf(
+            stderr,
+            "Error in Node.cpp: Could not allocate memory for series segment sketch indicators.\n");
         return FAILURE;
     }
     series_segment_sketch.num_indicators = 2;
 
     if (!series_segment_sketch_do_sketch(&series_segment_sketch, series, fromIdx, toIdx)) {
-        fprintf(stderr, "Error in node_init_segments(): Could not calculate the series segment  sketch.\n");
+        fprintf(stderr,
+                "Error in node_init_segments(): Could not calculate the series segment  sketch.\n");
         return FAILURE;
     }
-
 
     if (node_segment_sketch->indicators == nullptr) {
         node_segment_sketch->indicators = static_cast<ts_type *>(malloc(sizeof(ts_type) * 4));
         if (node_segment_sketch->indicators == nullptr) {
-            fprintf(stderr,
-                    "Error in hercules_node_split.c: Could not allocate memory for node segment sketch indicators.\n");
+            fprintf(stderr, "Error in hercules_node_split.c: Could not allocate memory for node "
+                            "segment sketch indicators.\n");
             return FAILURE;
         }
         node_segment_sketch->indicators[0] = -FLT_MAX; //for max mean
-        node_segment_sketch->indicators[1] = FLT_MAX; //for min mean
+        node_segment_sketch->indicators[1] = FLT_MAX;  //for min mean
         node_segment_sketch->indicators[2] = -FLT_MAX; //for max stdev
-        node_segment_sketch->indicators[3] = FLT_MAX; //for min stdev
+        node_segment_sketch->indicators[3] = FLT_MAX;  //for min stdev
         node_segment_sketch->num_indicators = 4;
     }
 
-
-    node_segment_sketch->indicators[0] = fmaxf(node_segment_sketch->indicators[0], series_segment_sketch.indicators[0]);
-    node_segment_sketch->indicators[1] = fminf(node_segment_sketch->indicators[1], series_segment_sketch.indicators[0]);
-    node_segment_sketch->indicators[2] = fmaxf(node_segment_sketch->indicators[2], series_segment_sketch.indicators[1]);
-    node_segment_sketch->indicators[3] = fminf(node_segment_sketch->indicators[3], series_segment_sketch.indicators[1]);
+    node_segment_sketch->indicators[0] =
+        fmaxf(node_segment_sketch->indicators[0], series_segment_sketch.indicators[0]);
+    node_segment_sketch->indicators[1] =
+        fminf(node_segment_sketch->indicators[1], series_segment_sketch.indicators[0]);
+    node_segment_sketch->indicators[2] =
+        fmaxf(node_segment_sketch->indicators[2], series_segment_sketch.indicators[1]);
+    node_segment_sketch->indicators[3] =
+        fminf(node_segment_sketch->indicators[3], series_segment_sketch.indicators[1]);
     node_segment_sketch->num_indicators = 4;
 
     free(series_segment_sketch.indicators);
@@ -658,17 +653,17 @@ bool Node::node_segment_sketch_update_sketch(struct segment_sketch *node_segment
 void Node::addTS(Index *index, const ts_type *timeseries, size_t global_id, bool add_in_child) {
 
     if (!this->getOrInitFileBuffer(index)) {
-        cerr << "Error in Node.cpp:  Could not get the file buffer for node " <<
-             this->id << " child of node " << this->parent->id << " " << add_in_child << endl;
+        cerr << "Error in Node.cpp:  Could not get the file buffer for node " << this->id
+             << " child of node " << this->parent->id << " " << add_in_child << endl;
         exit(-1);
     }
     if (this->file_buffer == nullptr) {
-        cerr << "Error in Node.cpp: node file buffer null after being created !" << add_in_child << endl;
+        cerr << "Error in Node.cpp: node file buffer null after being created !" << add_in_child
+             << endl;
         exit(-1);
     }
 
     //  cerr << this->getBufferFullFileName(index)<< endl;
-
 
     //if id ==0  means buffer list is empty, thus we init buffered list with a pointer to memarray
     int idx = this->file_buffer->buffered_list_size;
@@ -676,39 +671,42 @@ void Node::addTS(Index *index, const ts_type *timeseries, size_t global_id, bool
     unsigned int max_leaf_size = index->index_setting->max_leaf_size;
     if (idx == 0) {
         this->file_buffer->buffered_list = nullptr;
-        this->file_buffer->buffered_list = static_cast<ts_type **>(malloc(sizeof(ts_type *) * max_leaf_size));
+        this->file_buffer->buffered_list =
+            static_cast<ts_type **>(malloc(sizeof(ts_type *) * max_leaf_size));
 
         if (this->file_buffer->buffered_list == nullptr) {
-            cerr << "Error in NOde.cpp:  Could not allocate memory for the buffered list." << add_in_child << endl;
+            cerr << "Error in NOde.cpp:  Could not allocate memory for the buffered list."
+                 << add_in_child << endl;
             exit(-1);
         }
 
         // NEW: 전역 ID를 저장할 버퍼도 함께 준비
-        this->file_buffer->ids_buffered_list =  // (hercules_file_buffer에 추가된 필드)
+        this->file_buffer->ids_buffered_list = // (hercules_file_buffer에 추가된 필드)
             static_cast<size_t *>(malloc(sizeof(size_t) * max_leaf_size)); // NEW
         if (this->file_buffer->ids_buffered_list == nullptr) {             // NEW
-            cerr << "Error in Node.cpp: Could not allocate memory for ids_buffered_list."
-                 << endl;
+            cerr << "Error in Node.cpp: Could not allocate memory for ids_buffered_list." << endl;
             exit(-1);
         }
-        this->file_buffer->ids_buffered_count = 0; // NEW: 카운터 초기화        
+        this->file_buffer->ids_buffered_count = 0; // NEW: 카운터 초기화
     }
-    this->file_buffer->buffered_list[idx] = (ts_type *) index->buffer_manager->current_record;//char to *float
+    this->file_buffer->buffered_list[idx] =
+        (ts_type *)index->buffer_manager->current_record; //char to *float
     index->buffer_manager->current_record += sizeof(ts_type) * ts_length;
     index->buffer_manager->current_record_index++;
     if (this->file_buffer->buffered_list[idx] == nullptr) {
-        cerr << "Error in Node.cpp:  Could not allocate memory for the time series in  the buffer." << add_in_child
-             << endl;
+        cerr << "Error in Node.cpp:  Could not allocate memory for the time series in  the buffer."
+             << add_in_child << endl;
         exit(-1);
     }
 
     for (int i = 0; i < ts_length; ++i) {
         this->file_buffer->buffered_list[idx][i] = timeseries[i];
     }
-    this->file_buffer->ids_buffered_list[idx] = global_id;  // NEW
-    this->file_buffer->ids_buffered_count++;  // NEW
+    this->file_buffer->ids_buffered_list[idx] = global_id; // NEW
+    this->file_buffer->ids_buffered_count++;               // NEW
     ++this->file_buffer->buffered_list_size;
-    if (!add_in_child)index->buffer_manager->current_count += ts_length;
+    if (!add_in_child)
+        index->buffer_manager->current_count += ts_length;
 }
 
 bool Node::getOrInitFileBuffer(Index *index) {
@@ -719,17 +717,17 @@ bool Node::getOrInitFileBuffer(Index *index) {
         }
 
         if (!index->addFileBuffer(this)) {
-            cerr << "Error in Node.cpp : Couldn't add file buffer to map for node " << this->id << endl;
+            cerr << "Error in Node.cpp : Couldn't add file buffer to map for node " << this->id
+                 << endl;
             return FAILURE;
         }
-
     }
     //we do this in case a node will be spliteed and its values will be routed to its childrens
-    long long buffer_limit = index->buffer_manager->max_record_index - (2 * index->index_setting->max_leaf_size);
+    long long buffer_limit =
+        index->buffer_manager->max_record_index - (2 * index->index_setting->max_leaf_size);
     if (index->buffer_manager->current_record_index > buffer_limit) {
         cout << "Buffer limit " << buffer_limit << ", current recorded in buffer "
              << index->buffer_manager->current_record_index << endl;
-
 
         hercules_file_map *currP = index->buffer_manager->file_map;
 
@@ -737,33 +735,36 @@ bool Node::getOrInitFileBuffer(Index *index) {
             //flush buffer with position idx in the file map of this index
             //fprintf(stderr,"Flushing the buffer"
             //                " for node %s to disk.\n",currP->file_buffer->node->filename);
-            if (!currP->file_buffer->node->flushFileBuffer(index)) //flush the actual buffer of the node
+            if (!currP->file_buffer->node->flushFileBuffer(
+                    index)) //flush the actual buffer of the node
             {
-                cerr << "Error in Node.cpp : Could not flush the buffer for node " << currP->file_buffer->node->id
-                     << ", with filename " << currP->file_buffer->node->filename << ", to disk.";
+                cerr << "Error in Node.cpp : Could not flush the buffer for node "
+                     << currP->file_buffer->node->id << ", with filename "
+                     << currP->file_buffer->node->filename << ", to disk.";
                 return FAILURE;
             }
             currP = currP->next;
         }
-        memset(index->buffer_manager->mem_array, 0, (size_t)index->buffer_manager->max_record_index * index->index_setting->timeseries_size * sizeof(ts_type));
+        memset(index->buffer_manager->mem_array, 0,
+               (size_t)index->buffer_manager->max_record_index *
+                   index->index_setting->timeseries_size * sizeof(ts_type));
         index->buffer_manager->current_record_index = 0;
         index->buffer_manager->current_record = index->buffer_manager->mem_array;
-
     }
     return SUCCESS;
-
 }
 
 char *Node::getBufferFullFileName(Index *index) const {
     if (this->filename == nullptr) {
-        cerr << "Error in Node.cpp: This node " << this->id
-             << " has " << this->file_buffer->disk_count <<
-             " data on disk but could not get its filename" << endl;
+        cerr << "Error in Node.cpp: This node " << this->id << " has "
+             << this->file_buffer->disk_count << " data on disk but could not get its filename"
+             << endl;
         return nullptr;
         //return FAILURE;
     }
 
-    unsigned long full_size = strlen(index->index_setting->index_path_hercules) + strlen(this->filename) + 1;
+    unsigned long full_size =
+        strlen(index->index_setting->index_path_hercules) + strlen(this->filename) + 1;
     char *full_filename = static_cast<char *>(malloc_index(sizeof(char) * full_size));
     full_filename = strcpy(full_filename, index->index_setting->index_path_hercules);
     full_filename = strcat(full_filename, this->filename);
@@ -771,10 +772,10 @@ char *Node::getBufferFullFileName(Index *index) const {
     return full_filename;
 }
 
-char* Node::getLeafGraphFullFileName(Index* index) const {
+char *Node::getLeafGraphFullFileName(Index *index) const {
     if (this->filename == nullptr) {
-        std::cerr << "Error in Node.cpp: Node " << this->id
-                  << " has " << (this->file_buffer ? this->file_buffer->disk_count : 0)
+        std::cerr << "Error in Node.cpp: Node " << this->id << " has "
+                  << (this->file_buffer ? this->file_buffer->disk_count : 0)
                   << " data on disk but could not get its filename" << std::endl;
         return nullptr;
     }
@@ -786,19 +787,19 @@ char* Node::getLeafGraphFullFileName(Index* index) const {
     std::string full = base + this->filename + ".gl";
 
     if (::access(full.c_str(), R_OK) != 0) {
-        fprintf(stderr, "[LeafPath] access(R_OK) FAIL: %s (errno=%d:%s)\n",
-                full.c_str(), errno, std::strerror(errno));
-    } 
+        fprintf(stderr, "[LeafPath] access(R_OK) FAIL: %s (errno=%d:%s)\n", full.c_str(), errno,
+                std::strerror(errno));
+    }
 
-    char* full_filename = static_cast<char*>(malloc_index(full.size() + 1));
+    char *full_filename = static_cast<char *>(malloc_index(full.size() + 1));
     std::memcpy(full_filename, full.c_str(), full.size() + 1);
     return full_filename;
 }
 
 bool Node::split_node(Index *index, short *child_node_points, int num_child_node_points) {
     if (!this->is_leaf) {
-        cerr << "Error in Node.cpp: Trying to split a node " << this->id << " that is not a leaf " << this->filename
-             << endl;
+        cerr << "Error in Node.cpp: Trying to split a node " << this->id << " that is not a leaf "
+             << this->filename << endl;
         return FAILURE;
     } else {
         //init children nodes
@@ -814,8 +815,8 @@ bool Node::split_node(Index *index, short *child_node_points, int num_child_node
         }
 
         if (!this->left_child->node_init_segments(child_node_points, num_child_node_points)) {
-            cerr << "Error in Node.cpp: Could not initialize segments for left child of node " << this->id << " | "
-                 << this->filename << endl;
+            cerr << "Error in Node.cpp: Could not initialize segments for left child of node "
+                 << this->id << " | " << this->filename << endl;
             return FAILURE;
         }
 
@@ -824,7 +825,8 @@ bool Node::split_node(Index *index, short *child_node_points, int num_child_node
         //the parent node is passed since it has the policy and segments info
 
         if (!this->left_child->create_node_filename(index->index_setting)) {
-            cerr << "Error in Node.cpp: Could not create filename for left child of node " << this->filename << endl;
+            cerr << "Error in Node.cpp: Could not create filename for left child of node "
+                 << this->filename << endl;
             return FAILURE;
         }
 
@@ -835,8 +837,8 @@ bool Node::split_node(Index *index, short *child_node_points, int num_child_node
         }
 
         if (!this->right_child->node_init_segments(child_node_points, num_child_node_points)) {
-            cerr << "Error in Node.cpp: Could not initialize segments for right child of node " << this->id << " | "
-                 << this->filename << endl;
+            cerr << "Error in Node.cpp: Could not initialize segments for right child of node "
+                 << this->id << " | " << this->filename << endl;
             return FAILURE;
         }
 
@@ -845,7 +847,8 @@ bool Node::split_node(Index *index, short *child_node_points, int num_child_node
         //the parent node is passed since it has the policy and segments info
 
         if (!this->right_child->create_node_filename(index->index_setting)) {
-            cerr << "Error in Node.cpp: Could not create filename for right child of node " << this->filename << endl;
+            cerr << "Error in Node.cpp: Could not create filename for right child of node "
+                 << this->filename << endl;
             return FAILURE;
         }
 
@@ -858,8 +861,8 @@ Node *Node::create_child_node() {
     Node *child_node = this->leafNodeInit();
 
     if (child_node == nullptr) {
-        cerr << "Error in Node.cpp: Could not initialize child node of parent " << this->id << " | " << this->filename
-             << endl;
+        cerr << "Error in Node.cpp: Could not initialize child node of parent " << this->id << " | "
+             << this->filename << endl;
         return nullptr;
     }
 
@@ -887,8 +890,8 @@ ts_type **Node::getTS(Index *index) const {
 
         if (ts_file == nullptr) {
             cerr << "Error in Node.cpp: Could not open"
-                    "the filename " << full_filename
-                 << " Reason = " << full_filename << strerror(errno) << endl;
+                    "the filename "
+                 << full_filename << " Reason = " << full_filename << strerror(errno) << endl;
             return nullptr;
         }
 
@@ -904,9 +907,11 @@ ts_type **Node::getTS(Index *index) const {
         int idx = this->file_buffer->buffered_list_size;
 
         for (int i = 0; i < idx; ++i) {
-            ret[i + (this->file_buffer->disk_count)] = static_cast<ts_type *>(calloc(ts_length, sizeof(ts_type)));
+            ret[i + (this->file_buffer->disk_count)] =
+                static_cast<ts_type *>(calloc(ts_length, sizeof(ts_type)));
             for (int j = 0; j < ts_length; ++j) {
-                ret[i + (this->file_buffer->disk_count)][j] = this->file_buffer->buffered_list[i][j];
+                ret[i + (this->file_buffer->disk_count)][j] =
+                    this->file_buffer->buffered_list[i][j];
             }
         }
 
@@ -914,14 +919,13 @@ ts_type **Node::getTS(Index *index) const {
         //node->file_buffer->buffered_list_size = idx+node->file_buffer->disk_count;
         if (fclose(ts_file)) {
             cerr << "Error in Node.cpp: Could not close"
-                    "the filename " << full_filename
-                 << ", Reason = " << full_filename << strerror(errno) << endl;
+                    "the filename "
+                 << full_filename << ", Reason = " << full_filename << strerror(errno) << endl;
             return nullptr;
         }
         free(full_filename);
 
-    }
-    else {
+    } else {
         int idx = this->file_buffer->buffered_list_size;
         for (int i = 0; i < idx; ++i) {
             ret[i] = static_cast<ts_type *>(calloc(ts_length, sizeof(ts_type)));
@@ -935,13 +939,15 @@ ts_type **Node::getTS(Index *index) const {
 
 // NEW: TS + ID를 같은 순서로 복구
 ts_type **Node::getTSWithIDs(Index *index, size_t **out_ids) const {
-    unsigned int ts_length   = index->index_setting->timeseries_size;
+    unsigned int ts_length = index->index_setting->timeseries_size;
     auto **ret = static_cast<ts_type **>(calloc(this->node_size, sizeof(ts_type *)));
-    auto *ids  = static_cast<size_t *>(calloc(this->node_size, sizeof(size_t)));
+    auto *ids = static_cast<size_t *>(calloc(this->node_size, sizeof(size_t)));
     if (!ret || !ids) {
         fprintf(stderr, "Error in Node::getTSWithIDs: alloc failed\n");
-        if (ret) free(ret);
-        if (ids) free(ids);
+        if (ret)
+            free(ret);
+        if (ids)
+            free(ids);
         *out_ids = nullptr;
         return nullptr;
     }
@@ -950,14 +956,21 @@ ts_type **Node::getTSWithIDs(Index *index, size_t **out_ids) const {
 
     // 디스크로 flush된 구간 먼저 (항상 TS와 ID의 순서를 맞춘다)
     if (this->file_buffer && this->file_buffer->disk_count > 0) {
-        char *full_filename = this->getBufferFullFileName(index);              // .../<leafname>
+        char *full_filename = this->getBufferFullFileName(index); // .../<leafname>
         if (!full_filename) {
-            free(ret); free(ids); *out_ids = nullptr; return nullptr;
+            free(ret);
+            free(ids);
+            *out_ids = nullptr;
+            return nullptr;
         }
         FILE *ts_file = fopen(full_filename, "rb");
         if (!ts_file) {
             fprintf(stderr, "Error: cannot open TS file %s (read)\n", full_filename);
-            free(full_filename); free(ret); free(ids); *out_ids = nullptr; return nullptr;
+            free(full_filename);
+            free(ret);
+            free(ids);
+            *out_ids = nullptr;
+            return nullptr;
         }
 
         // 사이드카 ID 파일
@@ -966,29 +979,52 @@ ts_type **Node::getTSWithIDs(Index *index, size_t **out_ids) const {
         FILE *id_file = fopen(id_filename, "rb");
         if (!id_file) {
             fprintf(stderr, "Error: cannot open ID sidecar file %s (read)\n", id_filename);
-            fclose(ts_file); free(full_filename); free(ret); free(ids); *out_ids = nullptr; return nullptr;
+            fclose(ts_file);
+            free(full_filename);
+            free(ret);
+            free(ids);
+            *out_ids = nullptr;
+            return nullptr;
         }
 
         for (int i = 0; i < this->file_buffer->disk_count; ++i) {
             ret[pos] = static_cast<ts_type *>(calloc(ts_length, sizeof(ts_type)));
             if (!ret[pos]) {
                 fprintf(stderr, "Error: alloc TS row failed\n");
-                fclose(id_file); fclose(ts_file); free(full_filename);
+                fclose(id_file);
+                fclose(ts_file);
+                free(full_filename);
                 // free partially allocated rows
-                for (int j = 0; j < pos; ++j) free(ret[j]);
-                free(ret); free(ids); *out_ids = nullptr; return nullptr;
+                for (int j = 0; j < pos; ++j)
+                    free(ret[j]);
+                free(ret);
+                free(ids);
+                *out_ids = nullptr;
+                return nullptr;
             }
             if (fread(ret[pos], sizeof(ts_type), ts_length, ts_file) != ts_length) {
                 fprintf(stderr, "Error: fread TS row failed\n");
-                fclose(id_file); fclose(ts_file); free(full_filename);
-                for (int j = 0; j < pos; ++j) free(ret[j]);
-                free(ret); free(ids); *out_ids = nullptr; return nullptr;
+                fclose(id_file);
+                fclose(ts_file);
+                free(full_filename);
+                for (int j = 0; j < pos; ++j)
+                    free(ret[j]);
+                free(ret);
+                free(ids);
+                *out_ids = nullptr;
+                return nullptr;
             }
             if (fread(&ids[pos], sizeof(size_t), 1, id_file) != 1) {
                 fprintf(stderr, "Error: fread ID failed\n");
-                fclose(id_file); fclose(ts_file); free(full_filename);
-                for (int j = 0; j < pos; ++j) free(ret[j]);
-                free(ret); free(ids); *out_ids = nullptr; return nullptr;
+                fclose(id_file);
+                fclose(ts_file);
+                free(full_filename);
+                for (int j = 0; j < pos; ++j)
+                    free(ret[j]);
+                free(ret);
+                free(ids);
+                *out_ids = nullptr;
+                return nullptr;
             }
             ++pos;
         }
@@ -1005,8 +1041,12 @@ ts_type **Node::getTSWithIDs(Index *index, size_t **out_ids) const {
             ret[pos] = static_cast<ts_type *>(calloc(ts_length, sizeof(ts_type)));
             if (!ret[pos]) {
                 fprintf(stderr, "Error: alloc TS row (mem) failed\n");
-                for (int j = 0; j < pos; ++j) free(ret[j]);
-                free(ret); free(ids); *out_ids = nullptr; return nullptr;
+                for (int j = 0; j < pos; ++j)
+                    free(ret[j]);
+                free(ret);
+                free(ids);
+                *out_ids = nullptr;
+                return nullptr;
             }
             // TS 복사
             memcpy(ret[pos], this->file_buffer->buffered_list[i], ts_length * sizeof(ts_type));
@@ -1018,13 +1058,13 @@ ts_type **Node::getTSWithIDs(Index *index, size_t **out_ids) const {
 
     // 안전 체크
     if (pos != (int)this->node_size) {
-        fprintf(stderr, "Warn: getTSWithIDs count mismatch (pos=%d, node_size=%u)\n", pos, this->node_size);
+        fprintf(stderr, "Warn: getTSWithIDs count mismatch (pos=%d, node_size=%u)\n", pos,
+                this->node_size);
     }
 
     *out_ids = ids;
     return ret;
 }
-
 
 bool Node::deleteFileBuffer(Index *index) {
     if (this->file_buffer->in_disk) //delete file if in disk
@@ -1037,11 +1077,12 @@ bool Node::deleteFileBuffer(Index *index) {
             this->file_buffer->disk_count = 0;
             this->file_buffer->in_disk = false;
 
-           char id_filename[PATH_MAX];
-           snprintf(id_filename, sizeof(id_filename), "%s.ids", full_filename);
-           remove(id_filename);
+            char id_filename[PATH_MAX];
+            snprintf(id_filename, sizeof(id_filename), "%s.ids", full_filename);
+            remove(id_filename);
         } else {
-            cerr << "Error in Node.cpp: Error deleting File Buffer filename " << full_filename << endl;
+            cerr << "Error in Node.cpp: Error deleting File Buffer filename " << full_filename
+                 << endl;
             return FAILURE;
         }
         free(full_filename);
@@ -1056,7 +1097,7 @@ bool Node::deleteFileBuffer(Index *index) {
             if (res->next != nullptr) //deleting the first and there are others elements in map
             {
                 res->next->prev = nullptr;
-            } else  //deleting first and only element
+            } else //deleting first and only element
             {
                 index->buffer_manager->file_map_tail = nullptr;
             }
@@ -1074,18 +1115,18 @@ bool Node::deleteFileBuffer(Index *index) {
 
         if (!this->clearFileBuffer(index)) {
             cerr << "Error in Node.cpp: Deleting node.. "
-                    "Could not clear the buffer for " << this->filename << endl;
+                    "Could not clear the buffer for "
+                 << this->filename << endl;
             return FAILURE;
         }
     }
-    cout << "[Buffer Destruction] File Buffer with filename " << this->filename << ", of node " << this->id
-         << ", has been deleted!" << endl;
+    cout << "[Buffer Destruction] File Buffer with filename " << this->filename << ", of node "
+         << this->id << ", has been deleted!" << endl;
 
     free(this->file_buffer);
     this->file_buffer = nullptr;
 
     return SUCCESS;
-
 }
 
 bool Node::flushFileBuffer(Index *index) {
@@ -1098,31 +1139,31 @@ bool Node::flushFileBuffer(Index *index) {
             return FAILURE;
         }
 
-
         char *full_filename = this->getBufferFullFileName(index);
 
         FILE *ts_file = fopen(full_filename, "ab");
 
-
         if (ts_file == nullptr) {
-            fprintf(stderr, "Error in Index.cpp: Flushing node to disk.."
-                            "Could not open the filename %s. Reason= %s\n", this->filename, strerror(errno));
-            free(full_filename);    
+            fprintf(stderr,
+                    "Error in Index.cpp: Flushing node to disk.."
+                    "Could not open the filename %s. Reason= %s\n",
+                    this->filename, strerror(errno));
+            free(full_filename);
             return FAILURE;
             //return SUCCESS;
         }
 
         // NEW: ID 사이드카 파일 열기 (same basename + ".ids")
-        char id_filename[PATH_MAX];                   // NEW: 충분한 버퍼(필요시 PATH_MAX 포함하는 헤더 필요)
+        char id_filename[PATH_MAX]; // NEW: 충분한 버퍼(필요시 PATH_MAX 포함하는 헤더 필요)
         // NOTE: full_filename은 null-terminated임
-        snprintf(id_filename, sizeof(id_filename), "%s.ids", full_filename);  // NEW
-        FILE *id_file = fopen(id_filename, "ab");     // NEW: 바이너리 append
-        if (id_file == nullptr) {                     // NEW
+        snprintf(id_filename, sizeof(id_filename), "%s.ids", full_filename); // NEW
+        FILE *id_file = fopen(id_filename, "ab");                            // NEW: 바이너리 append
+        if (id_file == nullptr) {                                            // NEW
             fprintf(stderr, "Error in Index.cpp: Could not open id sidecar file %s. Reason = %s\n",
                     id_filename, strerror(errno));
-            fclose(ts_file);                          // NEW
-            free(full_filename);                      // NEW
-            return FAILURE;                           // NEW
+            fclose(ts_file);     // NEW
+            free(full_filename); // NEW
+            return FAILURE;      // NEW
         }
 
         int num_ts = this->file_buffer->buffered_list_size;
@@ -1130,48 +1171,56 @@ bool Node::flushFileBuffer(Index *index) {
 
         for (int idx = 0; idx < num_ts; ++idx) {
 
-            if (!fwrite(this->file_buffer->buffered_list[idx], sizeof(ts_type), index->index_setting->timeseries_size,
-                        ts_file)) {
-                fprintf(stderr, "Error in Index.cpp: Could not "
-                                "write the timeseries to file %s.\n", full_filename);
-                fclose(id_file);                      // NEW
-                fclose(ts_file);                      // NEW
-                free(full_filename);                  // NEW
+            if (!fwrite(this->file_buffer->buffered_list[idx], sizeof(ts_type),
+                        index->index_setting->timeseries_size, ts_file)) {
+                fprintf(stderr,
+                        "Error in Index.cpp: Could not "
+                        "write the timeseries to file %s.\n",
+                        full_filename);
+                fclose(id_file);     // NEW
+                fclose(ts_file);     // NEW
+                free(full_filename); // NEW
                 return FAILURE;
             }
 
             // NEW: 같은 순서로 전역 ID도 기록
-            size_t gid = this->file_buffer->ids_buffered_list[idx];  // NEW
-            if (fwrite(&gid, sizeof(size_t), 1, id_file) != 1) {     // NEW
-                fprintf(stderr, "Error in Index.cpp: Could not write the id to file %s.\n", id_filename);
-                fclose(id_file);                  // NEW
-                fclose(ts_file);                  // NEW
-                free(full_filename);              // NEW
-                return FAILURE;                   // NEW
+            size_t gid = this->file_buffer->ids_buffered_list[idx]; // NEW
+            if (fwrite(&gid, sizeof(size_t), 1, id_file) != 1) {    // NEW
+                fprintf(stderr, "Error in Index.cpp: Could not write the id to file %s.\n",
+                        id_filename);
+                fclose(id_file);     // NEW
+                fclose(ts_file);     // NEW
+                free(full_filename); // NEW
+                return FAILURE;      // NEW
             }
         }
 
         if (fclose(ts_file)) {
-            fprintf(stderr, "Error in index.cpp: Flushing node to disk.. "
-                            "Could not close the filename %s. Reason = %s.\n", full_filename, strerror(errno));
-            fclose(id_file);                          // NEW
-            free(full_filename);                      // NEW            
+            fprintf(stderr,
+                    "Error in index.cpp: Flushing node to disk.. "
+                    "Could not close the filename %s. Reason = %s.\n",
+                    full_filename, strerror(errno));
+            fclose(id_file);     // NEW
+            free(full_filename); // NEW
             return FAILURE;
         }
-        if (fclose(id_file)) {                        // NEW
-            fprintf(stderr, "Error in index.cpp: Flushing node to disk.. "
-                            "Could not close the id filename %s. Reason = %s.\n", id_filename, strerror(errno));
-            free(full_filename);                      // NEW
-            return FAILURE;                           // NEW
+        if (fclose(id_file)) { // NEW
+            fprintf(stderr,
+                    "Error in index.cpp: Flushing node to disk.. "
+                    "Could not close the id filename %s. Reason = %s.\n",
+                    id_filename, strerror(errno));
+            free(full_filename); // NEW
+            return FAILURE;      // NEW
         }
 
-
         this->file_buffer->disk_count += num_ts;
-        this->file_buffer->ids_disk_count += num_ts;  // NEW: ID 디스크 카운터도 증가
+        this->file_buffer->ids_disk_count += num_ts; // NEW: ID 디스크 카운터도 증가
 
         if (!this->clearFileBuffer(index)) {
-            fprintf(stderr, "Error in index.cpp: Flushing node to disk.. "
-                            "Could not clear the buffer for %s.\n", full_filename);
+            fprintf(stderr,
+                    "Error in index.cpp: Flushing node to disk.. "
+                    "Could not clear the buffer for %s.\n",
+                    full_filename);
             free(full_filename);
             return FAILURE;
         }
@@ -1179,10 +1228,10 @@ bool Node::flushFileBuffer(Index *index) {
         this->file_buffer->in_disk = true;
 
         free(full_filename);
-        cerr << "[FLUSH] Node " << this->id << " buffered " << num_ts << " data has been flushed into disk "
-             << this->filename
-             << ". Number of total TS in Disk " << this->file_buffer->disk_count << ", Node size " << this->node_size
-             << "." << endl;
+        cerr << "[FLUSH] Node " << this->id << " buffered " << num_ts
+             << " data has been flushed into disk " << this->filename
+             << ". Number of total TS in Disk " << this->file_buffer->disk_count << ", Node size "
+             << this->node_size << "." << endl;
     }
 
     return SUCCESS;
@@ -1195,34 +1244,26 @@ void Node::write(Index *index, FILE *file) {
     fwrite(&(this->level), sizeof(unsigned int), 1, file);
     fwrite(&(this->id), sizeof(unsigned long), 1, file);
 
-
     if (this->is_leaf) {
 
         if (this->filename != nullptr) {
-            printf("[Save Leaf]  id : %lu | size : %u\n", (unsigned long)this->id, (unsigned int)this->node_size);
+            printf("[Save Leaf]  id : %lu | size : %u\n", (unsigned long)this->id,
+                   (unsigned int)this->node_size);
             int filename_size = strlen(this->filename);
             fwrite(&filename_size, sizeof(int), 1, file);
             fwrite(this->filename, sizeof(char), filename_size, file);
-
 
             fwrite(&(this->num_node_points), sizeof(short), 1, file);
             fwrite(this->node_points, sizeof(short), this->num_node_points, file);
 
             for (int i = 0; i < this->num_node_points; ++i) {
 
-                fwrite(&(this->node_segment_sketches[i].num_indicators),
-                       sizeof(int),
-                       1,
-                       file);
-                fwrite(this->node_segment_sketches[i].indicators,
-                       sizeof(ts_type),
-                       this->node_segment_sketches[i].num_indicators,
-                       file);
-
+                fwrite(&(this->node_segment_sketches[i].num_indicators), sizeof(int), 1, file);
+                fwrite(this->node_segment_sketches[i].indicators, sizeof(ts_type),
+                       this->node_segment_sketches[i].num_indicators, file);
             }
 
             //collect stats while traversing the index
-
 
         } else {
             int filename_size = 0;
@@ -1235,15 +1276,9 @@ void Node::write(Index *index, FILE *file) {
         fwrite(this->node_points, sizeof(short), this->num_node_points, file);
         for (int i = 0; i < this->num_node_points; ++i) {
 
-            fwrite(&(this->node_segment_sketches[i].num_indicators),
-                   sizeof(int),
-                   1,
-                   file);
-            fwrite(this->node_segment_sketches[i].indicators,
-                   sizeof(ts_type),
-                   this->node_segment_sketches[i].num_indicators,
-                   file);
-
+            fwrite(&(this->node_segment_sketches[i].num_indicators), sizeof(int), 1, file);
+            fwrite(this->node_segment_sketches[i].indicators, sizeof(ts_type),
+                   this->node_segment_sketches[i].num_indicators, file);
         }
     }
 
@@ -1251,14 +1286,11 @@ void Node::write(Index *index, FILE *file) {
         this->left_child->write(index, file);
         this->right_child->write(index, file);
     }
-
 }
 
-Node *Node::Read(Index *pIndex, FILE *pFile) {
-    return new Node(pIndex, pFile, nullptr);
-}
+Node *Node::Read(Index *pIndex, FILE *pFile) { return new Node(pIndex, pFile, nullptr); }
 
-void Node::loadGraph(Index * index) {
+void Node::loadGraph(Index *index) {
     if (is_leaf && leafgraph == nullptr) {
         char *index_full_filename = this->getLeafGraphFullFileName(index);
 
@@ -1278,168 +1310,149 @@ void Node::loadGraph(Index * index) {
 }
 
 void Node::getLeaves(Node **leaves, int &i) {
-    if(is_leaf){
+    if (is_leaf) {
 
         leaves[i++] = this;
-    }else{
-        left_child->getLeaves(leaves,i);
-        right_child->getLeaves(leaves,i);
+    } else {
+        left_child->getLeaves(leaves, i);
+        right_child->getLeaves(leaves, i);
     }
 }
 
-
-void calc_mean_stdev (ts_type * series, int start, int end, ts_type * mean, ts_type * stdev)
-{
-    ts_type sum_x_squares=0, sum_x=0; //sum of x's and sum of x squares
+void calc_mean_stdev(ts_type *series, int start, int end, ts_type *mean, ts_type *stdev) {
+    ts_type sum_x_squares = 0, sum_x = 0; //sum of x's and sum of x squares
     int i, count_x;
 
     *stdev = 0;
     *mean = 0;
 
-    if (start >= end)
-    {
-        printf ("error in stdev start >= end\n");
-    }
-    else
-    {
-        count_x = end-start; //size of the series
+    if (start >= end) {
+        printf("error in stdev start >= end\n");
+    } else {
+        count_x = end - start; //size of the series
 
-        for (int i=start; i<end; i++)
-        {
+        for (int i = start; i < end; i++) {
             sum_x += series[i];
             sum_x_squares += series[i] * series[i];
         }
 
-        *mean = sum_x/count_x;
-//        sum_x_squares -= ((sum_x * sum_x) / count_x);
+        *mean = sum_x / count_x;
+        //        sum_x_squares -= ((sum_x * sum_x) / count_x);
 
         //DO WE REALLY NEED SQRT???
-        *stdev = sqrt(sum_x_squares/count_x);
+        *stdev = sqrt(sum_x_squares / count_x);
 
-//      *mean = sum_x;
-//      *stdev -= ((sum_x * sum_x) / count_x);
+        //      *mean = sum_x;
+        //      *stdev -= ((sum_x * sum_x) / count_x);
     }
-
 }
 
-
 #ifdef __DO_SSE__
-void calc_mean_stdev_SIMD (ts_type * series, int start, int end, ts_type * mean, ts_type * stdev)
-{
-    float sum_x_squares=0, sum_x=0; //sum of x's and sum of x squares
+void calc_mean_stdev_SIMD(ts_type *series, int start, int end, ts_type *mean, ts_type *stdev) {
+    float sum_x_squares = 0, sum_x = 0; //sum of x's and sum of x squares
     int i, count_x;
-    __m256 v_t,v_s,v_d,v_sum, v_sum_squares;
-    __m128 v_t_128,v_s_128,v_d_128,v_sum_128, v_sum_squares_128;
+    __m256 v_t, v_s, v_d, v_sum, v_sum_squares;
+    __m128 v_t_128, v_s_128, v_d_128, v_sum_128, v_sum_squares_128;
 
     float sumf[8], sum_squaresf[8];
 
     *stdev = 0;
     *mean = 0;
 
-    if (start >= end)
-    {
-        printf ("error in stdev start >= end\n");
-    }
-    else
-    {
-        count_x = end-start; //size of the series
+    if (start >= end) {
+        printf("error in stdev start >= end\n");
+    } else {
+        count_x = end - start; //size of the series
 
-        int d = end-start;
-        ts_type * x = series + start;
+        int d = end - start;
+        ts_type *x = series + start;
 
-        while (d >= 8)
-        {
-            v_t=_mm256_loadu_ps (x); x = x + 8;
+        while (d >= 8) {
+            v_t = _mm256_loadu_ps(x);
+            x = x + 8;
 
-            v_sum = _mm256_hadd_ps (v_t, v_t);
-            v_sum = _mm256_hadd_ps (v_sum, v_sum);
-            _mm256_storeu_ps (sumf ,v_sum);
-            sum_x +=sumf[0]+sumf[4];
+            v_sum = _mm256_hadd_ps(v_t, v_t);
+            v_sum = _mm256_hadd_ps(v_sum, v_sum);
+            _mm256_storeu_ps(sumf, v_sum);
+            sum_x += sumf[0] + sumf[4];
 
-            v_s=_mm256_mul_ps (v_t,v_t);
-            v_sum_squares = _mm256_hadd_ps (v_s, v_s);
-            v_sum_squares = _mm256_hadd_ps (v_sum_squares, v_sum_squares);
-            _mm256_storeu_ps (sum_squaresf ,v_sum_squares);
-            sum_x_squares +=sum_squaresf[0]+sum_squaresf[4];
+            v_s = _mm256_mul_ps(v_t, v_t);
+            v_sum_squares = _mm256_hadd_ps(v_s, v_s);
+            v_sum_squares = _mm256_hadd_ps(v_sum_squares, v_sum_squares);
+            _mm256_storeu_ps(sum_squaresf, v_sum_squares);
+            sum_x_squares += sum_squaresf[0] + sum_squaresf[4];
 
             d -= 8;
         }
 
-        if (d > 0)
-        {
-            v_t = masked_read_8 (d,x);
+        if (d > 0) {
+            v_t = masked_read_8(d, x);
 
-            v_sum = _mm256_hadd_ps (v_t, v_t);
-            v_sum = _mm256_hadd_ps (v_sum, v_sum);
-            _mm256_storeu_ps (sumf ,v_sum);
-            sum_x +=sumf[0]+sumf[4];
+            v_sum = _mm256_hadd_ps(v_t, v_t);
+            v_sum = _mm256_hadd_ps(v_sum, v_sum);
+            _mm256_storeu_ps(sumf, v_sum);
+            sum_x += sumf[0] + sumf[4];
 
-            v_s=_mm256_mul_ps (v_t,v_t);
-            v_sum_squares = _mm256_hadd_ps (v_s, v_s);
-            v_sum_squares = _mm256_hadd_ps (v_sum_squares, v_sum_squares);
-            _mm256_storeu_ps (sum_squaresf ,v_sum_squares);
-            sum_x_squares +=sum_squaresf[0]+sum_squaresf[4];
-
+            v_s = _mm256_mul_ps(v_t, v_t);
+            v_sum_squares = _mm256_hadd_ps(v_s, v_s);
+            v_sum_squares = _mm256_hadd_ps(v_sum_squares, v_sum_squares);
+            _mm256_storeu_ps(sum_squaresf, v_sum_squares);
+            sum_x_squares += sum_squaresf[0] + sum_squaresf[4];
         }
 
-        *mean = sum_x/count_x;
+        *mean = sum_x / count_x;
         sum_x_squares -= ((sum_x * sum_x) / count_x);
 
-        *stdev = sqrt(sum_x_squares/count_x);
-//    *stdev = sum_x_squares/count_x;
-//    *mean = sum_x/count_x;
-
+        *stdev = sqrt(sum_x_squares / count_x);
+        //    *stdev = sum_x_squares/count_x;
+        //    *mean = sum_x/count_x;
     }
-
 }
 
-__m128 masked_read (int d, const float *x)
-{
-    assert (0 <= d && d < 4);
+__m128 masked_read(int d, const float *x) {
+    assert(0 <= d && d < 4);
     __attribute__((__aligned__(16))) float buf[4] = {0, 0, 0, 0};
     switch (d) {
-        case 3:
-            buf[2] = x[2];
-        case 2:
-            buf[1] = x[1];
-        case 1:
-            buf[0] = x[0];
+    case 3:
+        buf[2] = x[2];
+    case 2:
+        buf[1] = x[1];
+    case 1:
+        buf[0] = x[0];
     }
-    return _mm_load_ps (buf);
+    return _mm_load_ps(buf);
     // cannot use AVX2 _mm_mask_set1_epi32
 }
 
-__m256 masked_read_8 (int d, const float *x)
-{
-    assert (0 <= d && d < 8);
+__m256 masked_read_8(int d, const float *x) {
+    assert(0 <= d && d < 8);
     __attribute__((__aligned__(32))) float buf[8] = {0, 0, 0, 0, 0, 0, 0, 0};
     switch (d) {
-        case 7:
-            buf[6] = x[6];
-        case 6:
-            buf[5] = x[5];
-        case 5:
-            buf[4] = x[4];
-        case 4:
-            buf[3] = x[3];
-        case 3:
-            buf[2] = x[2];
-        case 2:
-            buf[1] = x[1];
-        case 1:
-            buf[0] = x[0];
+    case 7:
+        buf[6] = x[6];
+    case 6:
+        buf[5] = x[5];
+    case 5:
+        buf[4] = x[4];
+    case 4:
+        buf[3] = x[3];
+    case 3:
+        buf[2] = x[2];
+    case 2:
+        buf[1] = x[1];
+    case 1:
+        buf[0] = x[0];
     }
-    return _mm256_load_ps (buf);
+    return _mm256_load_ps(buf);
     // cannot use AVX2 _mm_mask_set1_epi32
 }
 
-void calc_mean_stdev_per_segment_SIMD (ts_type * series, short * segments, ts_type *means, ts_type *stdevs, int size)
-{
-    int start=0, end;
-    for (int i=0; i< size; i++)
-    {
+void calc_mean_stdev_per_segment_SIMD(ts_type *series, short *segments, ts_type *means,
+                                      ts_type *stdevs, int size) {
+    int start = 0, end;
+    for (int i = 0; i < size; i++) {
         end = segments[i];
-        calc_mean_stdev_SIMD (series, start, end,&means[i],&stdevs[i]);
+        calc_mean_stdev_SIMD(series, start, end, &means[i], &stdevs[i]);
         start = end;
     }
 }

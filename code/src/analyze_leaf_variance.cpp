@@ -26,31 +26,26 @@
 //
 // ------------------------------------------------------------
 
-#include <cstdio>
-#include <cstdlib>
-#include <cstdint>
-#include <cstring>
-#include <cmath>
-#include <vector>
-#include <string>
-#include <fstream>
-#include <iostream>
-
 #include "Index.h"
 #include "Node.h"
 #include "hnswlib/hnswlib.h"
 
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <vector>
+
 using namespace std;
 
-static void usage(const char* prog) {
-    cerr << "Usage: " << prog << " <index_dir> <out_csv>\n";
-}
+static void usage(const char *prog) { cerr << "Usage: " << prog << " <index_dir> <out_csv>\n"; }
 
 // leaf_of_point.mmap 읽어서 global_id -> leaf_id 매핑 로드
-static bool load_leaf_of_point(
-    const std::string& path,
-    std::vector<uint32_t>& out_leaf_of_point
-) {
+static bool load_leaf_of_point(const std::string &path, std::vector<uint32_t> &out_leaf_of_point) {
     std::ifstream fin(path, std::ios::binary);
     if (!fin) {
         cerr << "[ERR] cannot open leaf_of_point.mmap: " << path << "\n";
@@ -67,7 +62,7 @@ static bool load_leaf_of_point(
     size_t N = static_cast<size_t>(sz / sizeof(uint32_t));
     out_leaf_of_point.resize(N);
 
-    fin.read(reinterpret_cast<char*>(out_leaf_of_point.data()), sz);
+    fin.read(reinterpret_cast<char *>(out_leaf_of_point.data()), sz);
     if (!fin) {
         cerr << "[ERR] failed to read leaf_of_point.mmap\n";
         return false;
@@ -77,14 +72,14 @@ static bool load_leaf_of_point(
     return true;
 }
 
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
     if (argc != 3) {
         usage(argv[0]);
         return 1;
     }
 
     std::string index_dir = argv[1];
-    std::string out_csv   = argv[2];
+    std::string out_csv = argv[2];
 
     // index_dir 끝에 / 없으면 추가
     if (!index_dir.empty() && index_dir.back() != '/')
@@ -106,7 +101,7 @@ int main(int argc, char** argv) {
     std::snprintf(index_dir_cstr, sizeof(index_dir_cstr), "%s", index_dir.c_str());
 
     cerr << "[INFO] loading Index from: " << index_dir_cstr << "\n";
-    Index* index = nullptr;
+    Index *index = nullptr;
     try {
         index = Index::Read(index_dir_cstr, /*mode=*/2);
     } catch (...) {
@@ -122,7 +117,7 @@ int main(int argc, char** argv) {
     cerr << "[INFO] timeseries dimension D = " << D << "\n";
 
     // 3) leaf 목록 가져오기
-    Node** leaves = index->getLeaves();
+    Node **leaves = index->getLeaves();
     const size_t num_leaves = static_cast<size_t>(Node::num_leaf_node);
     cerr << "[INFO] num_leaves = " << num_leaves << "\n";
 
@@ -142,11 +137,12 @@ int main(int argc, char** argv) {
 
     // 5) leaf별로 순회
     for (size_t li = 0; li < num_leaves; ++li) {
-        Node* leaf = leaves[li];
-        if (!leaf || !leaf->is_leaf) continue;
+        Node *leaf = leaves[li];
+        if (!leaf || !leaf->is_leaf)
+            continue;
 
         const uint32_t leaf_uid = static_cast<uint32_t>(leaf->id);
-        const int      segments = static_cast<int>(leaf->num_node_points);
+        const int segments = static_cast<int>(leaf->num_node_points);
 
         // 이 leaf에 속한 global_id 모으기 (leaf_of_point == leaf_uid 인 것)
         std::vector<uint32_t> gids;
@@ -173,7 +169,7 @@ int main(int argc, char** argv) {
             continue;
         }
 
-        auto* hnsw = reinterpret_cast<HierarchicalNSW<ts_type>*>(leaf->leafgraph);
+        auto *hnsw = reinterpret_cast<HierarchicalNSW<ts_type> *>(leaf->leafgraph);
 
         // 1-pass로 sum, sum_sq 를 계산해서 분산 추정
         std::vector<long double> sum(D, 0.0L);
@@ -190,7 +186,8 @@ int main(int argc, char** argv) {
                 // label이 없을 수도 있으니까 스킵
                 continue;
             }
-            if (v.empty()) continue;
+            if (v.empty())
+                continue;
             if (v.size() != D) {
                 // 차원이 안 맞으면 스킵 (혹시 모를 이상 케이스 방지)
                 continue;
@@ -198,12 +195,11 @@ int main(int argc, char** argv) {
 
             for (unsigned int d = 0; d < D; ++d) {
                 long double x = static_cast<long double>(v[d]);
-                sum[d]    += x;
+                sum[d] += x;
                 sum_sq[d] += x * x;
             }
             ++count_ok;
         }
-
 
         if (count_ok == 0) {
             cerr << "[WARN] leaf " << leaf_uid << " has gids but no vectors found in HNSW, skip.\n";
@@ -216,21 +212,20 @@ int main(int argc, char** argv) {
         long double var_max = 0.0L;
 
         for (unsigned int d = 0; d < D; ++d) {
-            long double m  = sum[d] / static_cast<long double>(count_ok);
+            long double m = sum[d] / static_cast<long double>(count_ok);
             long double m2 = sum_sq[d] / static_cast<long double>(count_ok);
             long double var = m2 - m * m;
-            if (var < 0.0L) var = 0.0L; // 수치오차 방지
+            if (var < 0.0L)
+                var = 0.0L; // 수치오차 방지
             var_sum += var;
-            if (var > var_max) var_max = var;
+            if (var > var_max)
+                var_max = var;
         }
 
         long double var_mean = var_sum / static_cast<long double>(D);
 
-        fout << leaf_uid << ","
-             << segments << ","
-             << count_ok << ","
-             << static_cast<double>(var_sum) << ","
-             << static_cast<double>(var_mean) << ","
+        fout << leaf_uid << "," << segments << "," << count_ok << ","
+             << static_cast<double>(var_sum) << "," << static_cast<double>(var_mean) << ","
              << static_cast<double>(var_max) << "\n";
     }
 

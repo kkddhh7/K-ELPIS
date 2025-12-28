@@ -12,21 +12,18 @@
  <li>read nodes data from files</li>
  * */
 
-
 /**
  <center><h3>Init Index => Setting and BufferManager and root node</h3>
  */
-Index * Index::initIndex(char *path, unsigned int size, double size1, unsigned int segments, unsigned int size2,
-                         int construction,
-                         int m) {
+Index *Index::initIndex(char *path, unsigned int size, double size1, unsigned int segments,
+                        unsigned int size2, int construction, int m) {
 
     return new Index(path, size, size1, segments, size2, construction, m);
-
 }
 
 Index::Index(char *index_path, unsigned int timeseries_size, double buffered_memory_size,
-             unsigned int init_segments, unsigned int max_leaf_size, int efConstruction, int M){
-    this->time_stats = new timelapse ;
+             unsigned int init_segments, unsigned int max_leaf_size, int efConstruction, int M) {
+    this->time_stats = new timelapse;
     this->time_stats->index_building_time = 0;
     this->time_stats->querying_time = 0;
     in_memory = 0;
@@ -35,21 +32,27 @@ Index::Index(char *index_path, unsigned int timeseries_size, double buffered_mem
         // 이미 디렉토리 존재
         std::cerr << "[WARN] Index directory already exists: " << index_path << std::endl;
     } else {
-        if (mkdir(index_path, 0777) != 0) { perror("mkdir"); exit(1); }
+        if (mkdir(index_path, 0777) != 0) {
+            perror("mkdir");
+            exit(1);
+        }
     }
 
-
-
-    const char* suffix = "tmp/";                              // 길이 4
-    size_t need = strlen(index_path) + strlen(suffix) + 1;    // +1은 널
-    char* index_path_hercules = (char*)malloc(need);
+    const char *suffix = "tmp/";                           // 길이 4
+    size_t need = strlen(index_path) + strlen(suffix) + 1; // +1은 널
+    char *index_path_hercules = (char *)malloc(need);
     memcpy(index_path_hercules, index_path, strlen(index_path));
     memcpy(index_path_hercules + strlen(index_path), suffix, strlen(suffix) + 1); // 널 포함
-    if (mkdir(index_path_hercules, 0777) != 0 && errno != EEXIST) { perror("mkdir tmp/"); exit(1); }
+    if (mkdir(index_path_hercules, 0777) != 0 && errno != EEXIST) {
+        perror("mkdir tmp/");
+        exit(1);
+    }
 
     cout << index_path_hercules << endl;
 
-    this -> index_setting =new Setting(index_path_hercules,index_path, timeseries_size, init_segments, max_leaf_size, buffered_memory_size, efConstruction, M);
+    this->index_setting =
+        new Setting(index_path_hercules, index_path, timeseries_size, init_segments, max_leaf_size,
+                    buffered_memory_size, efConstruction, M);
     this->buffer_manager = new BufferManager(this->index_setting);
     this->first_node = Node::rootNodeInit(this->index_setting);
 
@@ -81,39 +84,38 @@ Index::Index(char *index_path, unsigned int timeseries_size, double buffered_mem
    \main_idea_of_splitting maximize difference between QOS of parent and QOS of new children, hmmm basically we try to minimize QOS (len*(difference_between_minandmax_mean² + max_std²)) of leaves, so we select the splitting strategy giving the max diff between qos of parent and the avg qos of its two new children
 <br> <b>range=Qos</b>
  * */
-void Index::buildIndexFromBinaryData(char * dataset, file_position_type dataset_size) {
+void Index::buildIndexFromBinaryData(char *dataset, file_position_type dataset_size) {
     // Record start time
     auto start = std::chrono::high_resolution_clock::now();
-    if (this->index_setting->cluster_recall &&
-        this->index_setting->leaf_of_point_path &&
+    if (this->index_setting->cluster_recall && this->index_setting->leaf_of_point_path &&
         this->index_setting->corpus_size_N > 0) {
         this->leaf_writer = new LeafOfPointWriter();
-        bool ok = this->leaf_writer->open(
-            this->index_setting->leaf_of_point_path,
-            this->index_setting->corpus_size_N
-        );
+        bool ok = this->leaf_writer->open(this->index_setting->leaf_of_point_path,
+                                          this->index_setting->corpus_size_N);
         if (!ok) {
             fprintf(stderr, "[ClusterRecall] cannot open leaf_of_point file\n");
             exit(1);
         }
     }
 
-    auto * ts = static_cast<ts_type *>(malloc(sizeof(ts_type) * this->index_setting->timeseries_size));
-    if(ts == nullptr){
-        cerr << "Could not Allocate ts in index.cpp"<<endl;
+    auto *ts =
+        static_cast<ts_type *>(malloc(sizeof(ts_type) * this->index_setting->timeseries_size));
+    if (ts == nullptr) {
+        cerr << "Could not Allocate ts in index.cpp" << endl;
         exit(-1);
     }
 
     FILE *ifile;
-    ifile = fopen(dataset   , "rb");
+    ifile = fopen(dataset, "rb");
     if (ifile == nullptr) {
         fprintf(stderr, "Error in index.c: File %s not found!\n", dataset);
         exit(-1);
     }
 
     fseek(ifile, 0L, SEEK_END);
-    auto sz = (file_position_type) ftell(ifile);
-    file_position_type total_records = sz /(this->index_setting->timeseries_size * sizeof(ts_type));
+    auto sz = (file_position_type)ftell(ifile);
+    file_position_type total_records =
+        sz / (this->index_setting->timeseries_size * sizeof(ts_type));
     fseek(ifile, 0L, SEEK_SET);
     if (total_records < dataset_size) {
         fprintf(stderr, "File %s has only %llu records!\n", dataset, total_records);
@@ -129,28 +131,28 @@ void Index::buildIndexFromBinaryData(char * dataset, file_position_type dataset_
         fread(ts, sizeof(ts_type), this->index_setting->timeseries_size, ifile);
 
         if (!this->insertTS(ts)) {
-            cerr << "Error in index.c:  Could not add the time series to the index."<<endl;
+            cerr << "Error in index.c:  Could not add the time series to the index." << endl;
             exit(-1);
         }
         ts_loaded++;
     }
 
     hercules_file_map *lastP = this->buffer_manager->file_map_tail;
-    Node ** nodes = static_cast<Node **>(malloc_index(Node::num_leaf_node * sizeof(Node *)));
-    int i =0;
-    while(lastP != nullptr){
-            nodes[i++] = lastP->file_buffer->node;
-            lastP = lastP->prev;
-        }
+    Node **nodes = static_cast<Node **>(malloc_index(Node::num_leaf_node * sizeof(Node *)));
+    int i = 0;
+    while (lastP != nullptr) {
+        nodes[i++] = lastP->file_buffer->node;
+        lastP = lastP->prev;
+    }
 
-#pragma omp parallel default(none) shared(i,nodes)
+#pragma omp parallel default(none) shared(i, nodes)
     {
 #pragma omp for //num_threads(n1)
-        for(int j =0; j<i;j++)
+        for (int j = 0; j < i; j++)
             nodes[j]->leafToGraph(this);
     }
 
-    for(int j =0; j<i;j++)
+    for (int j = 0; j < i; j++)
         nodes[j]->deleteFileBuffer(this);
     //free(this->buffer_manager->mem_array);
 
@@ -160,9 +162,7 @@ void Index::buildIndexFromBinaryData(char * dataset, file_position_type dataset_
         exit(-1);
     }
 
-
-
-// Record end time
+    // Record end time
     auto finish = std::chrono::high_resolution_clock::now();
     std::chrono::duration<double> elapsed = finish - start;
     this->time_stats->index_building_time = elapsed.count();
@@ -192,9 +192,9 @@ void Index::buildIndexFromBinaryData(char * dataset, file_position_type dataset_
 
         */
 bool Index::insertTS(ts_type *ts_new) {
-    Node * node = this->first_node;
+    Node *node = this->first_node;
 
-    while(!node->is_leaf){
+    while (!node->is_leaf) {
         node->updateStatistics(ts_new);
 
         if (node->node_split_policy_route_to_left(ts_new))
@@ -203,18 +203,16 @@ bool Index::insertTS(ts_type *ts_new) {
             node = node->right_child;
     }
 
-
-    if(node->is_leaf){
+    if (node->is_leaf) {
 
         node->updateStatistics(ts_new);
 
-
-        size_t gid = this->global_id_counter++;                     // NEW: 전역 ID 생성
-        node->addTS(this, ts_new, /*global_id=*/gid, /*add_in_child=*/false);  // NEW
+        size_t gid = this->global_id_counter++;                               // NEW: 전역 ID 생성
+        node->addTS(this, ts_new, /*global_id=*/gid, /*add_in_child=*/false); // NEW
 
         if (node->node_size >= this->index_setting->max_leaf_size) {
             node_split_policy curr_node_split_policy;
-            ts_type max_diff_value = (FLT_MAX *(-1));//set init B to -INF,
+            ts_type max_diff_value = (FLT_MAX * (-1)); //set init B to -INF,
             // and try to find the max split strategy that maximize B
             ts_type avg_children_range_value;
             short hs_split_point = -1;
@@ -231,36 +229,37 @@ bool Index::insertTS(ts_type *ts_new) {
                 //The smaller the QoS, the more effective the bounds are for similarity
                 //estimation
 
-                ts_type node_range_value = calculate_mean_std_dev_range(curr_node_segment_sketch, get_segment_length(node->node_points, i));
+                ts_type node_range_value = calculate_mean_std_dev_range(
+                    curr_node_segment_sketch, get_segment_length(node->node_points, i));
 
                 //for every split policy
                 for (int j = 0; j < node->num_node_segment_split_policies; ++j) {
                     struct node_segment_split_policy curr_node_segment_split_policy =
-                            node->node_segment_split_policies[j];
+                        node->node_segment_split_policies[j];
                     //to hold the two child segments
 
-
-                    auto child_node_segment_sketches = static_cast<segment_sketch *>(malloc(
-                            sizeof(struct segment_sketch) * num_child_segments));
+                    auto child_node_segment_sketches = static_cast<segment_sketch *>(
+                        malloc(sizeof(struct segment_sketch) * num_child_segments));
 
                     if (child_node_segment_sketches == nullptr) {
-                        cerr <<"Error in Index.cpp: could not allocate memory for the child node segment sketches for node "
-                                  << node->filename << endl;
+                        cerr << "Error in Index.cpp: could not allocate memory for the child node "
+                                "segment sketches for node "
+                             << node->filename << endl;
                         return FAILURE;
                     }
 
                     for (int k = 0; k < num_child_segments; ++k) {
                         child_node_segment_sketches[k].indicators = nullptr;
-                        child_node_segment_sketches[k].indicators = static_cast<ts_type *>(malloc(
-                                sizeof(ts_type) * curr_node_segment_sketch.num_indicators));
+                        child_node_segment_sketches[k].indicators = static_cast<ts_type *>(
+                            malloc(sizeof(ts_type) * curr_node_segment_sketch.num_indicators));
                         if (child_node_segment_sketches[k].indicators == nullptr) {
-                            cerr << "Error in Index.cpp: could not allocate memory for the child node segment sketches "
-                                    "indicators for node " <<node->filename<<endl;
+                            cerr << "Error in Index.cpp: could not allocate memory for the child "
+                                    "node segment sketches "
+                                    "indicators for node "
+                                 << node->filename << endl;
                             return FAILURE;
                         }
-
                     }
-
 
                     if (is_split_policy_mean(curr_node_segment_split_policy))
                         mean_node_segment_split_policy_split(&curr_node_segment_split_policy,
@@ -271,15 +270,17 @@ bool Index::insertTS(ts_type *ts_new) {
                                                               curr_node_segment_sketch,
                                                               child_node_segment_sketches);
                     else {
-                        cerr << "Error in Index.cpp: Split policy was not set properly for node"<< node->filename<<endl;
+                        cerr << "Error in Index.cpp: Split policy was not set properly for node"
+                             << node->filename << endl;
                         return FAILURE;
                     }
 
                     ts_type range_values[num_child_segments];
                     for (int k = 0; k < num_child_segments; ++k) {
-                        struct segment_sketch child_node_segment_sketch = child_node_segment_sketches[k];
-                        range_values[k] = calculate_mean_std_dev_range(child_node_segment_sketch,
-                                                     get_segment_length(node->node_points, i));
+                        struct segment_sketch child_node_segment_sketch =
+                            child_node_segment_sketches[k];
+                        range_values[k] = calculate_mean_std_dev_range(
+                            child_node_segment_sketch, get_segment_length(node->node_points, i));
                     }
 
                     //diff_value represents the splitting benefit
@@ -293,9 +294,12 @@ bool Index::insertTS(ts_type *ts_new) {
                         max_diff_value = diff_value;
                         curr_node_split_policy.split_from = get_segment_start(node->node_points, i);
                         curr_node_split_policy.split_to = get_segment_end(node->node_points, i);
-                        curr_node_split_policy.indicator_split_idx = curr_node_segment_split_policy.indicator_split_idx;
-                        curr_node_split_policy.indicator_split_value = curr_node_segment_split_policy.indicator_split_value;
-                        curr_node_split_policy.curr_node_segment_split_policy = curr_node_segment_split_policy;
+                        curr_node_split_policy.indicator_split_idx =
+                            curr_node_segment_split_policy.indicator_split_idx;
+                        curr_node_split_policy.indicator_split_value =
+                            curr_node_segment_split_policy.indicator_split_value;
+                        curr_node_split_policy.curr_node_segment_split_policy =
+                            curr_node_segment_split_policy;
                     }
                     for (int k = 0; k < num_child_segments; ++k) {
                         free(child_node_segment_sketches[k].indicators);
@@ -310,32 +314,36 @@ bool Index::insertTS(ts_type *ts_new) {
 
             //we want to test every possible split policy for each horizontal segment
             for (int i = 0; i < node->num_hs_node_points; ++i) {
-                struct segment_sketch curr_hs_node_segment_sketch = node->hs_node_segment_sketches[i];
-                ts_type node_range_value = calculate_mean_std_dev_range(curr_hs_node_segment_sketch,
-                                                      get_segment_length(node->hs_node_points, i));
+                struct segment_sketch curr_hs_node_segment_sketch =
+                    node->hs_node_segment_sketches[i];
+                ts_type node_range_value = calculate_mean_std_dev_range(
+                    curr_hs_node_segment_sketch, get_segment_length(node->hs_node_points, i));
 
                 //for every split policy
                 for (int j = 0; j < node->num_node_segment_split_policies; ++j) {
-                    struct node_segment_split_policy curr_hs_node_segment_split_policy = node->node_segment_split_policies[j];
+                    struct node_segment_split_policy curr_hs_node_segment_split_policy =
+                        node->node_segment_split_policies[j];
 
-                     //to hold the two child segments
-                    auto child_node_segment_sketches = static_cast<segment_sketch *>(malloc(sizeof(struct segment_sketch) *
-                                                                                       num_child_segments));
+                    //to hold the two child segments
+                    auto child_node_segment_sketches = static_cast<segment_sketch *>(
+                        malloc(sizeof(struct segment_sketch) * num_child_segments));
                     if (child_node_segment_sketches == nullptr) {
-                        cerr <<"Error in INdex.cpp: could not allocate memory \
+                        cerr << "Error in INdex.cpp: could not allocate memory \
                             for the horizontal child node segment sketches for \
-                            node " << node->filename<<endl;
+                            node "
+                             << node->filename << endl;
                         return FAILURE;
                     }
 
                     for (int k = 0; k < num_child_segments; ++k) {
                         child_node_segment_sketches[k].indicators = nullptr;
-                        child_node_segment_sketches[k].indicators = static_cast<ts_type *>(malloc(
-                                sizeof(ts_type) * curr_hs_node_segment_sketch.num_indicators));
+                        child_node_segment_sketches[k].indicators = static_cast<ts_type *>(
+                            malloc(sizeof(ts_type) * curr_hs_node_segment_sketch.num_indicators));
                         if (child_node_segment_sketches[k].indicators == nullptr) {
-                            cerr <<"Error in INdex.cpp: could not allocate memory \
+                            cerr << "Error in INdex.cpp: could not allocate memory \
                             for the horizontal child node segment sketches indicatores for \
-                            node " << node->filename<<endl;
+                            node "
+                                 << node->filename << endl;
                             return FAILURE;
                         }
                     }
@@ -353,9 +361,10 @@ bool Index::insertTS(ts_type *ts_new) {
 
                     ts_type range_values[num_child_segments];
                     for (int k = 0; k < num_child_segments; ++k) {
-                        struct segment_sketch child_node_segment_sketch = child_node_segment_sketches[k];
-                        range_values[k] = calculate_mean_std_dev_range(child_node_segment_sketch,
-                                                     get_segment_length(node->hs_node_points, i));
+                        struct segment_sketch child_node_segment_sketch =
+                            child_node_segment_sketches[k];
+                        range_values[k] = calculate_mean_std_dev_range(
+                            child_node_segment_sketch, get_segment_length(node->hs_node_points, i));
                     }
 
                     avg_children_range_value = calc_mean(range_values, 0, num_child_segments);
@@ -364,15 +373,18 @@ bool Index::insertTS(ts_type *ts_new) {
 
                     if (diff_value > max_diff_value) {
                         max_diff_value = diff_value;
-                        curr_node_split_policy.split_from = get_segment_start(node->hs_node_points, i);
+                        curr_node_split_policy.split_from =
+                            get_segment_start(node->hs_node_points, i);
                         curr_node_split_policy.split_to = get_segment_end(node->hs_node_points, i);
-                        curr_node_split_policy.indicator_split_idx = curr_hs_node_segment_split_policy.indicator_split_idx;
-                        curr_node_split_policy.indicator_split_value = curr_hs_node_segment_split_policy.indicator_split_value;
-                        curr_node_split_policy.curr_node_segment_split_policy = curr_hs_node_segment_split_policy;
-                        hs_split_point = get_hs_split_point(node->node_points,
-                                                            curr_node_split_policy.split_from,
-                                                            curr_node_split_policy.split_to,
-                                                            node->num_node_points);
+                        curr_node_split_policy.indicator_split_idx =
+                            curr_hs_node_segment_split_policy.indicator_split_idx;
+                        curr_node_split_policy.indicator_split_value =
+                            curr_hs_node_segment_split_policy.indicator_split_value;
+                        curr_node_split_policy.curr_node_segment_split_policy =
+                            curr_hs_node_segment_split_policy;
+                        hs_split_point = get_hs_split_point(
+                            node->node_points, curr_node_split_policy.split_from,
+                            curr_node_split_policy.split_to, node->num_node_points);
                     }
 
                     for (int k = 0; k < num_child_segments; ++k) {
@@ -385,18 +397,21 @@ bool Index::insertTS(ts_type *ts_new) {
 
             // we create node->split_policy for the choosen split policy
             node->split_policy = nullptr;
-            node->split_policy = static_cast<node_split_policy *>(malloc(sizeof(struct node_split_policy)));
+            node->split_policy =
+                static_cast<node_split_policy *>(malloc(sizeof(struct node_split_policy)));
             if (node->split_policy == nullptr) {
-                cerr <<"Error in Index.cpp: could not allocate memory \
-                        for the split policy of node  "<< node->filename<<endl;
+                cerr << "Error in Index.cpp: could not allocate memory \
+                        for the split policy of node  "
+                     << node->filename << endl;
                 return FAILURE;
             }
             node->split_policy->split_from = curr_node_split_policy.split_from;
             node->split_policy->split_to = curr_node_split_policy.split_to;
             node->split_policy->indicator_split_idx = curr_node_split_policy.indicator_split_idx;
-            node->split_policy->indicator_split_value = curr_node_split_policy.indicator_split_value;
-            node->split_policy->curr_node_segment_split_policy = curr_node_split_policy.curr_node_segment_split_policy;
-
+            node->split_policy->indicator_split_value =
+                curr_node_split_policy.indicator_split_value;
+            node->split_policy->curr_node_segment_split_policy =
+                curr_node_split_policy.curr_node_segment_split_policy;
 
             //when hs_split_point stays less than 0, it means that
             //considering splitting a vertical segment is not worth it
@@ -404,40 +419,45 @@ bool Index::insertTS(ts_type *ts_new) {
 
             if (hs_split_point < 0) {
                 num_child_node_points = node->num_node_points;
-                child_node_points = static_cast<short *>(malloc(sizeof(short) * num_child_node_points));
+                child_node_points =
+                    static_cast<short *>(malloc(sizeof(short) * num_child_node_points));
                 if (child_node_points == nullptr) {
-                   cerr<<"Error in Index.cpp: could not allocate memory "
-                         "for the child node segment points node  " <<node->filename<<endl;
+                    cerr << "Error in Index.cpp: could not allocate memory "
+                            "for the child node segment points node  "
+                         << node->filename << endl;
                     return FAILURE;
                 }
                 //children will have the same number of segments as parent
                 for (int i = 0; i < num_child_node_points; ++i) {
                     child_node_points[i] = node->node_points[i];
                 }
-            }
-            else {
+            } else {
                 num_child_node_points = node->num_node_points + 1;
-                child_node_points = static_cast<short *>(malloc(sizeof(short) * num_child_node_points));
+                child_node_points =
+                    static_cast<short *>(malloc(sizeof(short) * num_child_node_points));
                 if (child_node_points == nullptr) {
-                    cerr <<"Error in Index.c: could not allocate memory for the child node segment points node  "<< node->filename<<endl;
+                    cerr << "Error in Index.c: could not allocate memory for the child node "
+                            "segment points node  "
+                         << node->filename << endl;
                     return FAILURE;
                 }
                 //children will have one additional segment than the parent
                 for (int i = 0; i < (num_child_node_points - 1); ++i) {
                     child_node_points[i] = node->node_points[i];
                 }
-                child_node_points[num_child_node_points - 1] = hs_split_point; //initialize newly added point
+                child_node_points[num_child_node_points - 1] =
+                    hs_split_point; //initialize newly added point
 
                 qsort(child_node_points, num_child_node_points, sizeof(short),
                       reinterpret_cast<__compar_fn_t>(compare_short));
-
             }
 
             //this will put the time series of this node in the file_buffer->buffered_list aray
             //it will include the time series in disk and those in memory
 
             if (!node->split_node(this, child_node_points, num_child_node_points)) {
-                fprintf(stderr, "Error in Index.cpp: could not split node %lu | %s.\n", node->id,node->filename);
+                fprintf(stderr, "Error in Index.cpp: could not split node %lu | %s.\n", node->id,
+                        node->filename);
                 return FAILURE;
             }
 
@@ -446,8 +466,8 @@ bool Index::insertTS(ts_type *ts_new) {
             node->file_buffer->do_not_flush = true;
 
             if (!node->getOrInitFileBuffer(this)) {
-                cerr << "Error in Index.cpp:  Could not get the file buffer for node "<<
-                     node->id <<" child of node "<<node->parent->id<<endl;
+                cerr << "Error in Index.cpp:  Could not get the file buffer for node " << node->id
+                     << " child of node " << node->parent->id << endl;
 
                 return FAILURE;
             }
@@ -456,9 +476,8 @@ bool Index::insertTS(ts_type *ts_new) {
             exit(-1);*/
 
             //ts_type **ts_list = node->getTS(this);
-            size_t *ids = nullptr;                                                    // NEW
-            ts_type **ts_list = node->getTSWithIDs(this, &ids);                       // NEW
-
+            size_t *ids = nullptr;                              // NEW
+            ts_type **ts_list = node->getTSWithIDs(this, &ids); // NEW
 
             //node->leafToBuffer(this);
             //ts_list = node->file_buffer->buffered_list;
@@ -466,10 +485,9 @@ bool Index::insertTS(ts_type *ts_new) {
             //copying the contents of the the node being split
             //in case it gets flushed from memory to disk
 
-            cout <<"[SPLITTING] Leaf Node "<< node->id
-                 <<", of node size "<< node->node_size << ", and disk size "<<node->file_buffer->disk_count
-            << ", will be splitted into 2 Leaf node!"<<endl;
-
+            cout << "[SPLITTING] Leaf Node " << node->id << ", of node size " << node->node_size
+                 << ", and disk size " << node->file_buffer->disk_count
+                 << ", will be splitted into 2 Leaf node!" << endl;
 
             // for (int idx = 0; idx < this->index_setting->max_leaf_size; ++idx) {
             //     if (node->node_split_policy_route_to_left(ts_list[idx])) {
@@ -484,37 +502,39 @@ bool Index::insertTS(ts_type *ts_new) {
             //     }
             // }
             // 재분배는 실제 노드 크기(node_size) 만큼만 수행
-            for (unsigned int idx = 0; idx < node->node_size; ++idx) {                // NEW
+            for (unsigned int idx = 0; idx < node->node_size; ++idx) { // NEW
                 if (node->node_split_policy_route_to_left(ts_list[idx])) {
                     node->left_child->updateStatistics(ts_list[idx]);
-                    node->left_child->addTS(this, ts_list[idx], /*global_id=*/ids[idx], /*add_in_child=*/true);  // NEW
+                    node->left_child->addTS(this, ts_list[idx], /*global_id=*/ids[idx],
+                                            /*add_in_child=*/true); // NEW
                 } else {
                     node->right_child->updateStatistics(ts_list[idx]);
-                    node->right_child->addTS(this, ts_list[idx], /*global_id=*/ids[idx], /*add_in_child=*/true); // NEW
+                    node->right_child->addTS(this, ts_list[idx], /*global_id=*/ids[idx],
+                                             /*add_in_child=*/true); // NEW
                 }
             }
-/*
+            /*
             this->nodes.push(node->left_child);
             this->nodes.push(node->right_child);
 */
 
             // for (int i = 0; i < this->index_setting->max_leaf_size; free(ts_list[++i]));
-            for (unsigned int k = 0; k < node->node_size; ++k) {                      // NEW
+            for (unsigned int k = 0; k < node->node_size; ++k) { // NEW
                 free(ts_list[k]);
             }
 
-            cout <<"[SPLITTING SUCCESS] Node "<<node->id<<" has been splitted into 2 new leaves of size "<<node->left_child->node_size
-            <<" and "<<node->right_child->node_size<<endl;
+            cout << "[SPLITTING SUCCESS] Node " << node->id
+                 << " has been splitted into 2 new leaves of size " << node->left_child->node_size
+                 << " and " << node->right_child->node_size << endl;
 
             free(ts_list);
-            free(ids);                                                                 // NEW
-            if(!node->deleteFileBuffer(this)){
-                cerr <<"Error in hercules_index.c: could not delete file buffer for node "<< node->filename<<endl;
+            free(ids); // NEW
+            if (!node->deleteFileBuffer(this)) {
+                cerr << "Error in hercules_index.c: could not delete file buffer for node "
+                     << node->filename << endl;
                 return FAILURE;
             };
-
         }
-
     }
     return SUCCESS;
 }
@@ -523,11 +543,11 @@ bool Index::insertTS(ts_type *ts_new) {
  */
 bool Index::addFileBuffer(Node *node) const {
 
-
     unsigned int idx = this->buffer_manager->file_map_size;
 
     if (idx == 0) {
-        this->buffer_manager->file_map = static_cast<hercules_file_map *>(malloc(sizeof( hercules_file_map)));
+        this->buffer_manager->file_map =
+            static_cast<hercules_file_map *>(malloc(sizeof(hercules_file_map)));
         if (this->buffer_manager->file_map == nullptr) {
             fprintf(stderr, "Error in Index.c: Could not allocate memory for the file map.\n");
             return FAILURE;
@@ -546,7 +566,8 @@ bool Index::addFileBuffer(Node *node) const {
         lastP->next = static_cast<hercules_file_map *>(malloc(sizeof(hercules_file_map)));
 
         if (lastP->next == nullptr) {
-            fprintf(stderr, "Error in Index.c: Could not allocate memory for new entry in the Buffer files map.\n");
+            fprintf(stderr, "Error in Index.c: Could not allocate memory for new entry in the "
+                            "Buffer files map.\n");
             return FAILURE;
         }
 
@@ -556,7 +577,6 @@ bool Index::addFileBuffer(Node *node) const {
         lastP->next->prev = lastP;
         lastP->next->next = nullptr;
         this->buffer_manager->file_map_tail = lastP->next;
-
     }
 
     ++this->buffer_manager->file_map_size;
@@ -564,24 +584,23 @@ bool Index::addFileBuffer(Node *node) const {
     return SUCCESS;
 }
 
-char * Index::getIndexFilename() const{
-    char *filename = (char*)malloc(strlen(this->index_setting->index_path_hnsw) + 9);
+char *Index::getIndexFilename() const {
+    char *filename = (char *)malloc(strlen(this->index_setting->index_path_hnsw) + 9);
     filename = strcpy(filename, this->index_setting->index_path_hnsw);
     filename = strcat(filename, "root.idx");
     return filename;
 }
 void Index::write() {
-    cout<< "[Storing Index] Store index in "<< this->index_setting->index_path_hnsw<<endl;
-    char* filename = this->getIndexFilename();
-
-
+    cout << "[Storing Index] Store index in " << this->index_setting->index_path_hnsw << endl;
+    char *filename = this->getIndexFilename();
 
     FILE *file = fopen(filename, "wb");
     free(filename);
 
     if (file == nullptr) {
-        cerr <<"Error in Index.cpp: Could not open"
-                        " the index file. Reason = "<< strerror(errno)<<endl;
+        cerr << "Error in Index.cpp: Could not open"
+                " the index file. Reason = "
+             << strerror(errno) << endl;
         exit(-1);
     }
 
@@ -598,22 +617,19 @@ void Index::write() {
     fwrite(&init_segments, sizeof(unsigned int), 1, file);
     fwrite(&max_leaf_size, sizeof(unsigned int), 1, file);
 
-
     Node::num_leaf_node = 0;
 
     // NODES AND FILE BUFFERS
-    this->first_node->write(this,file);
+    this->first_node->write(this, file);
 
     fclose(file);
 
     cout << "[Index Storing Finished]" << endl;
 }
 
-Index *Index::Read(char *path, unsigned int mode) {
-    return new Index(path, mode);
-}
+Index *Index::Read(char *path, unsigned int mode) { return new Index(path, mode); }
 Index::Index(char *root_directory, unsigned int mode) {
-    this->in_memory = mode-1;
+    this->in_memory = mode - 1;
     this->time_stats = new timelapse;
     this->time_stats->index_building_time = 0;
     this->time_stats->querying_time = 0;
@@ -632,14 +648,12 @@ Index::Index(char *root_directory, unsigned int mode) {
 
     // 안전하게 'root.idx' 경로 구성
     std::string idx_path = std::string(root_directory) +
-                           (std::string(root_directory).back() == '/' ? "" : "/") +
-                           "root.idx";
+                           (std::string(root_directory).back() == '/' ? "" : "/") + "root.idx";
     std::cerr << idx_path << std::endl;
 
     FILE *file = fopen(idx_path.c_str(), "rb");
     if (!file) {
-        fprintf(stderr, "Failed to open index file: %s (%s)\n",
-                idx_path.c_str(), strerror(errno));
+        fprintf(stderr, "Failed to open index file: %s (%s)\n", idx_path.c_str(), strerror(errno));
         exit(1);
     }
 
@@ -657,9 +671,8 @@ Index::Index(char *root_directory, unsigned int mode) {
         exit(1);
     }
 
-    this->index_setting = new Setting(root_directory, root_directory,
-                                      timeseries_size, init_segments,
-                                      max_leaf_size, buffered_memory_size, -1, -1);
+    this->index_setting = new Setting(root_directory, root_directory, timeseries_size,
+                                      init_segments, max_leaf_size, buffered_memory_size, -1, -1);
     this->buffer_manager = nullptr;
     this->l2space = new hnswlib::L2Space(index_setting->timeseries_size);
     this->ef = 200;
@@ -681,13 +694,14 @@ Index::Index(char *root_directory, unsigned int mode) {
     }
 
     fclose(file);
-    fprintf(stdout, "[Index Loaded Successfully] from: %s "
-                    "++++++++ Number of Leaf Node : %lu "
-                    "++++++++ NUmber of Internal Node : %lu \n",
+    fprintf(stdout,
+            "[Index Loaded Successfully] from: %s "
+            "++++++++ Number of Leaf Node : %lu "
+            "++++++++ NUmber of Internal Node : %lu \n",
             root_directory, Node::num_leaf_node, Node::num_internal_node);
 }
 
-Index::~Index(){
+Index::~Index() {
     delete this->time_stats;
     delete this->first_node;
     delete this->buffer_manager;
@@ -695,13 +709,11 @@ Index::~Index(){
 }
 
 Node **Index::getLeaves() {
-    Node ** leaves = static_cast<Node **>(malloc(sizeof(Node *) * this->first_node->num_leaf_node));
-    int i =0;
-    first_node->getLeaves(leaves,i);
+    Node **leaves = static_cast<Node **>(malloc(sizeof(Node *) * this->first_node->num_leaf_node));
+    int i = 0;
+    first_node->getLeaves(leaves, i);
     return leaves;
 }
-
-
 
 /**
  <center>
@@ -723,26 +735,29 @@ uint32_t Index::num_leaves() const {
     return static_cast<uint32_t>(Node::num_leaf_node);
 }
 
-Node* Index::findLeafById_(Node* cur, uint32_t want) const {
-    if (!cur) return nullptr;
+Node *Index::findLeafById_(Node *cur, uint32_t want) const {
+    if (!cur)
+        return nullptr;
     if (cur->is_leaf) {
         return (static_cast<uint32_t>(cur->id) == want) ? cur : nullptr;
     }
-    if (Node* l = findLeafById_(cur->left_child, want))  return l;
-    if (Node* r = findLeafById_(cur->right_child, want)) return r;
+    if (Node *l = findLeafById_(cur->left_child, want))
+        return l;
+    if (Node *r = findLeafById_(cur->right_child, want))
+        return r;
     return nullptr;
 }
 
-float Index::compute_LB_EAPCA(const float* qvec, uint32_t global_leaf_id) const {
-    Node* leaf = findLeafById_(this->first_node, global_leaf_id);
-    if (!leaf) return 0.0f;
+float Index::compute_LB_EAPCA(const float *qvec, uint32_t global_leaf_id) const {
+    Node *leaf = findLeafById_(this->first_node, global_leaf_id);
+    if (!leaf)
+        return 0.0f;
 
     // Node API 가 비-const이므로 const_cast 사용 (임시 워크어라운드)
-    ts_type* qts = const_cast<ts_type*>(reinterpret_cast<const ts_type*>(qvec));
+    ts_type *qts = const_cast<ts_type *>(reinterpret_cast<const ts_type *>(qvec));
     querying_stats dummy{};
-    return leaf->calculate_node_min_distance(const_cast<Index*>(this), qts, dummy);
+    return leaf->calculate_node_min_distance(const_cast<Index *>(this), qts, dummy);
 }
-
 
 // ===== 샤딩 관련(더미) =====
 
@@ -750,26 +765,23 @@ uint32_t Index::num_shards() const {
     return 1; // 단일 인덱스
 }
 
-uint32_t Index::num_leaves_in_shard(uint32_t s) const {
-    return (s == 0) ? num_leaves() : 0u;
-}
+uint32_t Index::num_leaves_in_shard(uint32_t s) const { return (s == 0) ? num_leaves() : 0u; }
 
 uint32_t Index::global_leaf_id(uint32_t s, uint32_t local_leaf) const {
     return (s == 0) ? local_leaf : UINT32_MAX;
 }
-
 
 // Index.cpp
 bool Index::leaf_exists(uint32_t leaf_id) const {
     return findLeafById_(first_node, leaf_id) != nullptr;
 }
 
-void Index::set_current_shard_centroid(const float* c, int dim) {
+void Index::set_current_shard_centroid(const float *c, int dim) {
     current_shard_centroid_.assign(c, c + dim);
     has_current_centroid_ = true;
 }
 
-float Index::centroid_distance(const float* qvec, uint32_t /*shard_id*/) const {
+float Index::centroid_distance(const float *qvec, uint32_t /*shard_id*/) const {
     if (has_current_centroid_ && !current_shard_centroid_.empty()) {
         double acc = 0.0;
         int D = (int)current_shard_centroid_.size();

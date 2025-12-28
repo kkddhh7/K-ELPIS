@@ -5,17 +5,15 @@
 #ifndef herculesHNSW_BUFFERMANAGER_H
 #define herculesHNSW_BUFFERMANAGER_H
 
-
-
 #include "Node.h"
 #include "Setting.h"
 class BufferManager {
 
-public:
+  public:
     BufferManager(Setting *index_setting);
-    ~BufferManager(); 
+    ~BufferManager();
     unsigned long max_buffered_size;
-    long current_count;//#TS points in memory
+    long current_count; //#TS points in memory
     struct hercules_file_map *file_map;
     struct hercules_file_map *file_map_tail;
     unsigned int file_map_size;
@@ -26,15 +24,11 @@ public:
     char *current_record;
     long BudgetMemBytes_;
     void toString();
-
-
-    
 };
 struct hercules_file_map {
     struct hercules_file_buffer *file_buffer;
     struct hercules_file_map *next;
     struct hercules_file_map *prev;
-} ;
-
+};
 
 #endif //herculesHNSW_BUFFERMANAGER_H

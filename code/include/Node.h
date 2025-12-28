@@ -5,15 +5,12 @@
 #ifndef herculesHNSW_NODE_H
 #define herculesHNSW_NODE_H
 
-
-
-#include "globals.h"
 #include "Index.h"
 #include "Setting.h"
-#include "hnswlib/hnswlib.h"
 #include "calc_utils.h"
+#include "globals.h"
+#include "hnswlib/hnswlib.h"
 #include "immintrin.h"
-
 
 typedef hnswlib::HierarchicalNSW<ts_type> TYPEGRAPH2;
 class Index;
@@ -55,7 +52,7 @@ typedef struct node_split_policy {
 
 class Node {
 
-public:
+  public:
     Node() noexcept;
     Node(Index *index, FILE *file, Node *parent);
 
@@ -63,10 +60,10 @@ public:
     unsigned short level;
     unsigned short num_node_points;
     short *node_points;
-    static unsigned long num_internal_node ;
-    static unsigned long num_leaf_node ;
+    static unsigned long num_internal_node;
+    static unsigned long num_leaf_node;
     static unsigned long next_leaf_uid;
-    static unsigned int max_leaf_size ;
+    static unsigned int max_leaf_size;
     unsigned long id;
     bool is_hnswed = false;
 
@@ -82,22 +79,17 @@ public:
     Node *right_child;
     Node *parent;
 
+    TYPEGRAPH2 *leafgraph;
 
-
-
-    TYPEGRAPH2 * leafgraph;
-
-//NEW
-    node_segment_split_policy * node_segment_split_policies;
+    //NEW
+    node_segment_split_policy *node_segment_split_policies;
     short unsigned int num_node_segment_split_policies;
-    int range = 0 ;
+    int range = 0;
     bool is_left;
 
     short *hs_node_points;
     segment_sketch *hs_node_segment_sketches;
-    short num_hs_node_points;  //number of horizontal split points
-
-
+    short num_hs_node_points; //number of horizontal split points
 
     response fileBufferInit();
 
@@ -105,11 +97,9 @@ public:
 
     void internalToString();
 
-
-
     bool node_split_policy_route_to_left(ts_type *pDouble) const;
 
-    ts_type calculate_node_min_distance(Index *index, ts_type *query, querying_stats & stats);
+    ts_type calculate_node_min_distance(Index *index, ts_type *query, querying_stats &stats);
 
     static Node *leafNodeInit();
 
@@ -117,29 +107,24 @@ public:
 
     void updateStatistics(ts_type *pDouble);
 
-    void addTS(Index *index, const ts_type *timeseries, size_t global_id, bool add_in_child = false);
+    void addTS(Index *index, const ts_type *timeseries, size_t global_id,
+               bool add_in_child = false);
 
     char *getBufferFullFileName(Index *pIndex) const;
 
-
     bool clearFileBuffer(Index *pIndex);
-
 
     bool split_node(Index *index, short *pInt, int i);
 
     bool getOrInitFileBuffer(Index *pIndex);
     ~Node();
 
-
     ts_type **getTS(Index *pIndex) const;
 
     ts_type **getTSWithIDs(Index *index, size_t **out_ids) const;
 
     bool deleteFileBuffer(Index *pIndex);
-    bool flushFileBuffer(Index * index);
-
-
-
+    bool flushFileBuffer(Index *index);
 
     void write(Index *pIndex, FILE *pFile);
 
@@ -160,31 +145,31 @@ public:
         next_leaf_uid = 0;
     }
 
-protected :
+  protected:
     // Node();
     // Node(Index *index, FILE *file);
 
+    static bool series_segment_sketch_do_sketch(segment_sketch *pSketch, ts_type *pDouble,
+                                                short from, short to);
 
-    static bool series_segment_sketch_do_sketch(segment_sketch *pSketch, ts_type *pDouble, short from, short to);
-
-
-    bool node_init_segments(const short *pInt,unsigned short i);
+    bool node_init_segments(const short *pInt, unsigned short i);
 
     bool create_node_filename(Setting *pSetting);
 
-    bool node_segment_sketch_update_sketch(segment_sketch *pSketch, ts_type *pDouble, short start, short anEnd);
+    bool node_segment_sketch_update_sketch(segment_sketch *pSketch, ts_type *pDouble, short start,
+                                           short anEnd);
 
     Node *create_child_node();
 };
 
 struct hercules_file_buffer {
 
-    Node * node; //the buffer points back to its node
+    Node *node;                                //the buffer points back to its node
     struct hercules_file_map *position_in_map; //the buffer points back to its position in file map
 
     ts_type **buffered_list;
     unsigned int disk_count; // 0 by default
-    int buffered_list_size;   //number of series currently stored in this buffer
+    int buffered_list_size;  //number of series currently stored in this buffer
 
     boolean in_disk; //false by default
     boolean do_not_flush;
@@ -193,12 +178,14 @@ struct hercules_file_buffer {
     int ids_buffered_count;
     int ids_disk_count;
 };
-void calc_mean_stdev (ts_type * series, int start, int end, ts_type * mean, ts_type * stdev);
-void calc_mean_stdev_per_segment (ts_type * series, short * segments, ts_type *means, ts_type *stdevs, int size);
+void calc_mean_stdev(ts_type *series, int start, int end, ts_type *mean, ts_type *stdev);
+void calc_mean_stdev_per_segment(ts_type *series, short *segments, ts_type *means, ts_type *stdevs,
+                                 int size);
 #ifdef __SSE__
-void calc_mean_stdev_SIMD (ts_type * series, int start, int end, ts_type * mean, ts_type * stdev);
-__m128 masked_read (int d, const float *x);
-__m256 masked_read_8 (int d, const float *x);
-void calc_mean_stdev_per_segment_SIMD (ts_type * series, short * segments, ts_type *means, ts_type *stdevs, int size);
+void calc_mean_stdev_SIMD(ts_type *series, int start, int end, ts_type *mean, ts_type *stdev);
+__m128 masked_read(int d, const float *x);
+__m256 masked_read_8(int d, const float *x);
+void calc_mean_stdev_per_segment_SIMD(ts_type *series, short *segments, ts_type *means,
+                                      ts_type *stdevs, int size);
 #endif
 #endif

@@ -1,32 +1,34 @@
 // main.cpp
 #include "Index.h"
 #include "QueryEngine.h"
+#include "cluster_recall.h"
 #include "kmeans_shard.h"
 #include "shard_query.h"
-#include "cluster_recall.h"
-#include <iostream>
-#include <getopt.h>
-#include <stdlib.h>
-#include <random>
-#include <sys/stat.h>
-#include <cstring>
-#include <cstdio>
-#include <cerrno>
-#include <vector>
-#include <string>
+
 #include <algorithm>
-#include <dirent.h>
-#include <unistd.h>
+#include <cerrno>
 #include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <dirent.h>
+#include <getopt.h>
+#include <iostream>
+#include <random>
+#include <stdlib.h>
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <vector>
 
 using namespace std;
 
-static bool write_idmap_u32_file(const std::string& index_dir, uint32_t N) {
+static bool write_idmap_u32_file(const std::string &index_dir, uint32_t N) {
     std::string dir = index_dir;
-    if (!dir.empty() && dir.back() != '/') dir.push_back('/');
+    if (!dir.empty() && dir.back() != '/')
+        dir.push_back('/');
     std::string path = dir + "idmap.u32";
 
-    FILE* fp = std::fopen(path.c_str(), "wb");
+    FILE *fp = std::fopen(path.c_str(), "wb");
     if (!fp) {
         std::fprintf(stderr, "[WARN] fopen(%s) failed: %s\n", path.c_str(), std::strerror(errno));
         return false;
@@ -38,11 +40,12 @@ static bool write_idmap_u32_file(const std::string& index_dir, uint32_t N) {
 
     while (written < N) {
         size_t cnt = std::min<size_t>(buf.size(), N - written);
-        for (size_t i = 0; i < cnt; ++i) buf[i] = static_cast<uint32_t>(written + i); // 0-base
+        for (size_t i = 0; i < cnt; ++i)
+            buf[i] = static_cast<uint32_t>(written + i); // 0-base
         size_t nw = std::fwrite(buf.data(), sizeof(uint32_t), cnt, fp);
         if (nw != cnt) {
-            std::fprintf(stderr, "[WARN] fwrite idmap.u32 failed at %zu: %s\n",
-                        (size_t)written, std::strerror(errno));
+            std::fprintf(stderr, "[WARN] fwrite idmap.u32 failed at %zu: %s\n", (size_t)written,
+                         std::strerror(errno));
             std::fclose(fp);
             return false;
         }
@@ -53,31 +56,36 @@ static bool write_idmap_u32_file(const std::string& index_dir, uint32_t N) {
     return true;
 }
 
-static bool is_dir_empty_(const std::string& dir) {
-    DIR* dp = opendir(dir.c_str());
-    if (!dp) return false;
-    struct dirent* ent;
+static bool is_dir_empty_(const std::string &dir) {
+    DIR *dp = opendir(dir.c_str());
+    if (!dp)
+        return false;
+    struct dirent *ent;
     int count = 0;
     while ((ent = readdir(dp)) != nullptr) {
-        if (std::strcmp(ent->d_name, ".") == 0 || std::strcmp(ent->d_name, "..") == 0) continue;
+        if (std::strcmp(ent->d_name, ".") == 0 || std::strcmp(ent->d_name, "..") == 0)
+            continue;
         count++;
-        if (count > 0) break;
+        if (count > 0)
+            break;
     }
     closedir(dp);
     return count == 0;
 }
 
-static std::string dirname_simple_(const std::string& p) {
+static std::string dirname_simple_(const std::string &p) {
     auto pos = p.find_last_of('/');
-    if (pos == std::string::npos) return ".";
-    if (pos == 0) return "/";
+    if (pos == std::string::npos)
+        return ".";
+    if (pos == 0)
+        return "/";
     return p.substr(0, pos);
 }
 
 int main(int argc, char **argv) {
     static char *dataset = "nodataset";
     static char *queries = "noquery";
-    static char * index_path = "index/";
+    static char *index_path = "index/";
     static unsigned int dataset_size = 1000;
     static unsigned int queries_size = 5;
     static unsigned int time_series_size = 256;
@@ -94,13 +102,13 @@ int main(int argc, char **argv) {
     static unsigned int nworker = 0;
     ///HNSW args
     static int efConstruction = 500;
-    static int M = 4 ;
+    static int M = 4;
     static bool flatt = 0;
     //
     bool cluster_recall = false;
-    const char* leaf_of_point_path = nullptr;
-    const char* cluster_recall_path = nullptr;
-    const char* gt_bin_path = nullptr;
+    const char *leaf_of_point_path = nullptr;
+    const char *cluster_recall_path = nullptr;
+    const char *gt_bin_path = nullptr;
 
     int kmeans_k = 1;
     int kmeans_max_iter = -1;
@@ -112,151 +120,146 @@ int main(int argc, char **argv) {
     std::string dump_dir = "dump";
 
     while (1) {
-        static struct option long_options[] = {
-                {"ascii-input",      required_argument, 0, 'a'},
-                {"buffer-size",      required_argument, 0, 'b'},
-                {"epsilon",          required_argument, 0, 'c'},
-                {"kb",          required_argument, 0, 'mh'},
-                {"flatt",          required_argument, 0, 'ft'},
-                {"Lb",          required_argument, 0, 'efc'},
-                {"L",          required_argument, 0, 'ef'},
-                {"dataset",          required_argument, 0, 'd'},
-                {"dataset-hists",    required_argument, 0, 'n'},
-                {"delta",            required_argument, 0, 'e'},
-                {"queries-size",     required_argument, 0, 'f'},
-                {"track-bsf",        required_argument, 0, 'g'},
-                {"track-pruning",    required_argument, 0, 'i'},
-                {"all-mindists",     required_argument, 0, 'j'},
-                {"max-policy",       required_argument, 0, 'm'},
-                {"queries",          required_argument, 0, 'q'},
-                {"index-path",       required_argument, 0, 'p'},
-                {"dataset-size",     required_argument, 0, 'z'},
-                {"k",                required_argument, 0, 'k'},
-                {"mode",             required_argument, 0, 'x'},
-                {"in-memory",             required_argument, 0, 'im'},
-                {"minimum-distance", required_argument, 0, 's'},
-                {"timeseries-size",  required_argument, 0, 't'},
-                {"leaf-size",        required_argument, 0, 'l'},
-                {"nprobes",          required_argument, 0, 'o'},
-                {"parallel",          required_argument, 0, 'pr'},
-                {"nworker",          required_argument, 0, 'nw'},
+        static struct option long_options[] = {{"ascii-input", required_argument, 0, 'a'},
+                                               {"buffer-size", required_argument, 0, 'b'},
+                                               {"epsilon", required_argument, 0, 'c'},
+                                               {"kb", required_argument, 0, 'mh'},
+                                               {"flatt", required_argument, 0, 'ft'},
+                                               {"Lb", required_argument, 0, 'efc'},
+                                               {"L", required_argument, 0, 'ef'},
+                                               {"dataset", required_argument, 0, 'd'},
+                                               {"dataset-hists", required_argument, 0, 'n'},
+                                               {"delta", required_argument, 0, 'e'},
+                                               {"queries-size", required_argument, 0, 'f'},
+                                               {"track-bsf", required_argument, 0, 'g'},
+                                               {"track-pruning", required_argument, 0, 'i'},
+                                               {"all-mindists", required_argument, 0, 'j'},
+                                               {"max-policy", required_argument, 0, 'm'},
+                                               {"queries", required_argument, 0, 'q'},
+                                               {"index-path", required_argument, 0, 'p'},
+                                               {"dataset-size", required_argument, 0, 'z'},
+                                               {"k", required_argument, 0, 'k'},
+                                               {"mode", required_argument, 0, 'x'},
+                                               {"in-memory", required_argument, 0, 'im'},
+                                               {"minimum-distance", required_argument, 0, 's'},
+                                               {"timeseries-size", required_argument, 0, 't'},
+                                               {"leaf-size", required_argument, 0, 'l'},
+                                               {"nprobes", required_argument, 0, 'o'},
+                                               {"parallel", required_argument, 0, 'pr'},
+                                               {"nworker", required_argument, 0, 'nw'},
 
-                {"incremental",      no_argument,       0, 'h'},
-                {"index-path-hercules",       required_argument, 0, 'pd'},
-                {"index-path-hnsw",       required_argument, 0, 'ph'},
-                {"help",             no_argument,       0, '?'},
-                {"cluster-recall",     no_argument,       0, 1000},
-                {"leaf-of-point",      required_argument, 0, 1001},
-                {"cluster-recall-path",required_argument, 0, 1002},
-                {"gt-bin",             required_argument, 0, 1003},
-                {"kmeans-k",        required_argument, 0, 1100},
-                {"kmeans-max-iter", required_argument, 0, 1101},
-                {"kmeans-seed",     required_argument, 0, 1102},
-                {"sprobes", required_argument, 0, 'sp'},
-                {"dump-all-leaves",   no_argument,       0, 1200},
-                {"dump-dir",          required_argument, 0, 1201},
-                {0, 0, 0, 0}
-        };
+                                               {"incremental", no_argument, 0, 'h'},
+                                               {"index-path-hercules", required_argument, 0, 'pd'},
+                                               {"index-path-hnsw", required_argument, 0, 'ph'},
+                                               {"help", no_argument, 0, '?'},
+                                               {"cluster-recall", no_argument, 0, 1000},
+                                               {"leaf-of-point", required_argument, 0, 1001},
+                                               {"cluster-recall-path", required_argument, 0, 1002},
+                                               {"gt-bin", required_argument, 0, 1003},
+                                               {"kmeans-k", required_argument, 0, 1100},
+                                               {"kmeans-max-iter", required_argument, 0, 1101},
+                                               {"kmeans-seed", required_argument, 0, 1102},
+                                               {"sprobes", required_argument, 0, 'sp'},
+                                               {"dump-all-leaves", no_argument, 0, 1200},
+                                               {"dump-dir", required_argument, 0, 1201},
+                                               {0, 0, 0, 0}};
 
         // getopt_long stores the option index here.
         int option_index = 0;
 
-        int c = getopt_long(argc, argv, "",
-                            long_options, &option_index);
+        int c = getopt_long(argc, argv, "", long_options, &option_index);
         if (c == -1)
             break;
         switch (c) {
 
-            case 'pr':
-                parallel = atoi(optarg);
-                break;
-            case 'nw':
-                nworker = atoi(optarg);
-                break;
-            case 'efc':
-                efConstruction = atoi(optarg);
-                if(efConstruction<1){
-                    cerr <<"Please give a correct efconstruction >1"<<endl;
-                    exit(-1);
-                }
-                break;
-            case 'ef':
-                ef = atoi(optarg);
-                break;
+        case 'pr':
+            parallel = atoi(optarg);
+            break;
+        case 'nw':
+            nworker = atoi(optarg);
+            break;
+        case 'efc':
+            efConstruction = atoi(optarg);
+            if (efConstruction < 1) {
+                cerr << "Please give a correct efconstruction >1" << endl;
+                exit(-1);
+            }
+            break;
+        case 'ef':
+            ef = atoi(optarg);
+            break;
 
-            case 'mh':
-                M = atoi(optarg);
-                if(M<1){
-                    cerr <<"Please give a correct M >1"<<endl;
-                    exit(-1);
-                }
-                break;
-            case 'ft':
-                flatt = atoi(optarg);
-                break;
+        case 'mh':
+            M = atoi(optarg);
+            if (M < 1) {
+                cerr << "Please give a correct M >1" << endl;
+                exit(-1);
+            }
+            break;
+        case 'ft':
+            flatt = atoi(optarg);
+            break;
 
-            case 'q':
-                queries = optarg;
-                break;
+        case 'q':
+            queries = optarg;
+            break;
 
+        case 'b':
+            buffered_memory_size = atof(optarg);
+            break;
 
-            case 'b':
-                buffered_memory_size = atof(optarg);
-                break;
+        case 'f':
+            queries_size = atoi(optarg);
+            if (queries_size < 1) {
+                fprintf(stderr, "Please change the queries size to be greater than 0.\n");
+                exit(-1);
+            }
+            break;
 
-            case 'f':
-                queries_size = atoi(optarg);
-                if (queries_size < 1) {
-                    fprintf(stderr, "Please change the queries size to be greater than 0.\n");
-                    exit(-1);
-                }
-                break;
+        case 'k':
+            k = atoi(optarg);
+            if (k < 1) {
+                fprintf(stderr, "Please change the k to be greater than 0.\n");
+                exit(-1);
+            }
+            break;
 
-            case 'k':
-                k = atoi(optarg);
-                if (k < 1) {
-                    fprintf(stderr, "Please change the k to be greater than 0.\n");
-                    exit(-1);
-                }
-                break;
+        case 'd':
+            dataset = optarg;
+            break;
+        case 'p':
+            index_path = optarg;
+            break;
 
+        case 'x':
+            mode = atoi(optarg);
+            break;
+        case 'z':
+            dataset_size = atoi(optarg);
+            if (dataset_size < 1) {
+                fprintf(stderr, "Please change the dataset size to be greater than 0.\n");
+                exit(-1);
+            }
+            break;
 
-            case 'd':
-                dataset = optarg;
-                break;
-            case 'p':
-                index_path = optarg;
-                break;
+        case 't':
+            time_series_size = atoi(optarg);
+            break;
 
-            case 'x':
-                mode = atoi(optarg);
-                break;
-            case 'z':
-                dataset_size = atoi(optarg);
-                if (dataset_size < 1) {
-                    fprintf(stderr, "Please change the dataset size to be greater than 0.\n");
-                    exit(-1);
-                }
-                break;
+        case 'o':
+            nprobes = atoi(optarg);
+            break;
 
-            case 't':
-                time_series_size = atoi(optarg);
-                break;
+        case 'l':
+            leaf_size = atoi(optarg);
+            if (leaf_size <= 1) {
+                fprintf(stderr, "Please change the leaf size to be greater than 1.\n");
+                exit(-1);
+            }
+            break;
 
-            case 'o':
-                nprobes = atoi(optarg);
-                break;
-
-            case 'l':
-                leaf_size = atoi(optarg);
-                if (leaf_size <= 1) {
-                    fprintf(stderr, "Please change the leaf size to be greater than 1.\n");
-                    exit(-1);
-                }
-                break;
-
-            case '?':
-                printf("Usage:\n\
+        case '?':
+            printf("Usage:\n\
                        \t--Queries and Datasets should be single precision\n\
                        \t--floating points. They can be binary of ascii.\n\
                        \t--However performance is faster with binary files\n\
@@ -288,34 +291,51 @@ int main(int argc, char **argv) {
                        \t--           --queries XX --queries-size XX --mode 2  \n\n\
                        \t--****************************************************\n\n");
 
-                return 0;
-                break;
-            case 'a':
-                use_ascii_input = atoi(optarg);
-                break;
-            case 1000: cluster_recall = true; break;
-            case 1001: leaf_of_point_path = optarg; break;
-            case 1002: cluster_recall_path = optarg; break;
-            case 1003: gt_bin_path = optarg; break;
-            case 1100: kmeans_k = atoi(optarg); break;
-            case 1101: kmeans_max_iter = atoi(optarg); break;
-            case 1102: kmeans_seed = strtoull(optarg, nullptr, 10); break;
-            case 1200: dump_all_leaves = true; break;
-            case 1201: dump_dir = optarg; break;
+            return 0;
+            break;
+        case 'a':
+            use_ascii_input = atoi(optarg);
+            break;
+        case 1000:
+            cluster_recall = true;
+            break;
+        case 1001:
+            leaf_of_point_path = optarg;
+            break;
+        case 1002:
+            cluster_recall_path = optarg;
+            break;
+        case 1003:
+            gt_bin_path = optarg;
+            break;
+        case 1100:
+            kmeans_k = atoi(optarg);
+            break;
+        case 1101:
+            kmeans_max_iter = atoi(optarg);
+            break;
+        case 1102:
+            kmeans_seed = strtoull(optarg, nullptr, 10);
+            break;
+        case 1200:
+            dump_all_leaves = true;
+            break;
+        case 1201:
+            dump_dir = optarg;
+            break;
 
-            case 'sp':
-                sprobes = (unsigned int)atoi(optarg);
-                break;
+        case 'sp':
+            sprobes = (unsigned int)atoi(optarg);
+            break;
 
-            default:
-                exit(-1);
-                break;
+        default:
+            exit(-1);
+            break;
         }
     }
 
-
     ///CREATE INDEX
-    if(mode == 0){
+    if (mode == 0) {
         using clk = std::chrono::steady_clock;
         auto t_build_all_begin = clk::now();
         double sec_kmeans_shard = 0.0;
@@ -326,27 +346,28 @@ int main(int argc, char **argv) {
             double sec_build_all =
                 std::chrono::duration<double>(t_build_all_end - t_build_all_begin).count();
             std::fprintf(stderr,
-                         "[BUILD_TIME] total=%.3f sec | kmeans_shard=%.3f sec | build_shard_indexes=%.3f sec\n",
+                         "[BUILD_TIME] total=%.3f sec | kmeans_shard=%.3f sec | "
+                         "build_shard_indexes=%.3f sec\n",
                          sec_build_all, sec_kmeans_shard, sec_build_shard_indexes);
         };
 
         if (kmeans_k <= 1) {
-            Index * index = Index::initIndex(index_path, time_series_size,
-                                            buffered_memory_size*1024, init_segments,
-                                            leaf_size, efConstruction, M);
+            Index *index =
+                Index::initIndex(index_path, time_series_size, buffered_memory_size * 1024,
+                                 init_segments, leaf_size, efConstruction, M);
 
             // (1) leaf_of_point.mmap 경로 자동 결정 + cluster_recall 강제 on
             std::string auto_leaf_path;
-            const char* leaf_path_c = leaf_of_point_path;
+            const char *leaf_path_c = leaf_of_point_path;
             if (!leaf_path_c) {
-                auto_leaf_path = std::string(index_path)
-                            + (std::string(index_path).back()=='/' ? "" : "/")
-                            + "leaf_of_point.mmap";
+                auto_leaf_path = std::string(index_path) +
+                                 (std::string(index_path).back() == '/' ? "" : "/") +
+                                 "leaf_of_point.mmap";
                 leaf_path_c = auto_leaf_path.c_str();
             }
-            index->index_setting->cluster_recall      = true;                       // 비샤딩도 항상 기록
-            index->index_setting->leaf_of_point_path  = ::strdup(leaf_path_c);      // 수명 보장
-            index->index_setting->corpus_size_N       = dataset_size;               // 0-base N
+            index->index_setting->cluster_recall = true;                      // 비샤딩도 항상 기록
+            index->index_setting->leaf_of_point_path = ::strdup(leaf_path_c); // 수명 보장
+            index->index_setting->corpus_size_N = dataset_size;               // 0-base N
 
             // (2) 인덱스 빌드 (빌드 중 LeafOfPointWriter가 leaf_of_point.mmap에 기록)
             index->buildIndexFromBinaryData(dataset, dataset_size);
@@ -356,13 +377,12 @@ int main(int argc, char **argv) {
             if (!write_idmap_u32_file(index_path, dataset_size)) {
                 std::fprintf(stderr, "[WARN] failed to write idmap.u32 under %s\n", index_path);
             }
-        }
-        else {    
+        } else {
             std::vector<ShardDesc> shards;
             auto t_kmeans_begin = clk::now();
             bool ok_kmeans_shard =
-                kmeans_shard(dataset, (int)time_series_size, (size_t)dataset_size,
-                             kmeans_k, kmeans_max_iter, kmeans_seed, shards);
+                kmeans_shard(dataset, (int)time_series_size, (size_t)dataset_size, kmeans_k,
+                             kmeans_max_iter, kmeans_seed, shards);
             auto t_kmeans_end = clk::now();
             sec_kmeans_shard = std::chrono::duration<double>(t_kmeans_end - t_kmeans_begin).count();
 
@@ -382,9 +402,10 @@ int main(int argc, char **argv) {
 
                 std::string sub = base + "s" + std::to_string(c) + "/";
 
-                char* sub_c = ::strdup(sub.c_str());
+                char *sub_c = ::strdup(sub.c_str());
 
-                Index* idx = Index::initIndex(sub_c, time_series_size, buffered_memory_size*1024, init_segments, leaf_size, efConstruction, M);
+                Index *idx = Index::initIndex(sub_c, time_series_size, buffered_memory_size * 1024,
+                                              init_segments, leaf_size, efConstruction, M);
 
                 if (cluster_recall) {
                     std::string leafmap = sub + "leaf_of_point.mmap";
@@ -393,7 +414,7 @@ int main(int argc, char **argv) {
                     idx->index_setting->corpus_size_N = (uint32_t)shards[c].count;
                 }
 
-                char* data_c = ::strdup(shards[c].data_path.c_str());
+                char *data_c = ::strdup(shards[c].data_path.c_str());
                 idx->buildIndexFromBinaryData(data_c, (file_position_type)shards[c].count);
 
                 idx->write();
@@ -410,11 +431,10 @@ int main(int argc, char **argv) {
                 return 1;
             }
             // 센트로이드 저장 (라우팅용)
-            auto C = compute_kmeans_centroids(dataset, (int)time_series_size,
-                                            (size_t)dataset_size,
-                                            kmeans_k, kmeans_max_iter, kmeans_seed);
+            auto C = compute_kmeans_centroids(dataset, (int)time_series_size, (size_t)dataset_size,
+                                              kmeans_k, kmeans_max_iter, kmeans_seed);
             if (C.empty()) {
-                std::fprintf(stderr,"[ERR] centroids empty\n");
+                std::fprintf(stderr, "[ERR] centroids empty\n");
                 report_build_time();
                 return 1;
             }
@@ -426,13 +446,13 @@ int main(int argc, char **argv) {
             }
             {
                 // 모든 샤드 파일 삭제
-                for (const auto& sh : shards) {
+                for (const auto &sh : shards) {
                     if (!sh.data_path.empty()) {
                         if (std::remove(sh.data_path.c_str()) == 0) {
                             std::fprintf(stderr, "[CLEANUP] removed %s\n", sh.data_path.c_str());
                         } else {
                             std::fprintf(stderr, "[CLEANUP][WARN] failed to remove %s (%s)\n",
-                                        sh.data_path.c_str(), std::strerror(errno));
+                                         sh.data_path.c_str(), std::strerror(errno));
                         }
                     }
                     if (!sh.gid_path.empty()) {
@@ -440,7 +460,7 @@ int main(int argc, char **argv) {
                             std::fprintf(stderr, "[CLEANUP] removed %s\n", sh.gid_path.c_str());
                         } else {
                             std::fprintf(stderr, "[CLEANUP][WARN] failed to remove %s (%s)\n",
-                                        sh.gid_path.c_str(), std::strerror(errno));
+                                         sh.gid_path.c_str(), std::strerror(errno));
                         }
                     }
                 }
@@ -451,10 +471,11 @@ int main(int argc, char **argv) {
                     std::string shard_dir = dirname_simple_(shards[0].data_path);
                     if (is_dir_empty_(shard_dir)) {
                         if (::rmdir(shard_dir.c_str()) == 0) {
-                            std::fprintf(stderr, "[CLEANUP] removed empty dir %s\n", shard_dir.c_str());
+                            std::fprintf(stderr, "[CLEANUP] removed empty dir %s\n",
+                                         shard_dir.c_str());
                         } else {
                             std::fprintf(stderr, "[CLEANUP][WARN] failed to remove dir %s (%s)\n",
-                                        shard_dir.c_str(), std::strerror(errno));
+                                         shard_dir.c_str(), std::strerror(errno));
                         }
                     }
                 }
@@ -462,35 +483,29 @@ int main(int argc, char **argv) {
         }
 
         report_build_time();
-    }
-    else if(mode==1){
+    } else if (mode == 1) {
         if (dump_all_leaves) {
             std::string root = index_path;
-            if (!root.empty() && root.back() != '/') root.push_back('/');
+            if (!root.empty() && root.back() != '/')
+                root.push_back('/');
             struct stat st{};
             if (::stat((root + "shards.meta").c_str(), &st) == 0) {
-                std::fprintf(stderr, "[ERR] dump_all_leaves is not supported for sharded layout yet.\n");
+                std::fprintf(stderr,
+                             "[ERR] dump_all_leaves is not supported for sharded layout yet.\n");
                 return 1;
             }
         }
 
         // 샤딩 레이아웃이면 shard_query.cpp에서 전부 처리하고 return
         if (!dump_all_leaves) {
-            bool ok = try_run_sharded_query(
-                index_path,
-                queries,
-                queries_size,
-                (int)time_series_size,
-                k,
-                (unsigned int)ef,
-                nprobes,
-                sprobes,
-                gt_bin_path,
-                /*enable_cluster_recall=*/(cluster_recall),
-                /*global_leaf_of_point_path=*/nullptr,
-                /*cluster_recall_csv_path=*/cluster_recall_path
-            );
-            if (ok) return 0;
+            bool ok =
+                try_run_sharded_query(index_path, queries, queries_size, (int)time_series_size, k,
+                                      (unsigned int)ef, nprobes, sprobes, gt_bin_path,
+                                      /*enable_cluster_recall=*/(cluster_recall),
+                                      /*global_leaf_of_point_path=*/nullptr,
+                                      /*cluster_recall_csv_path=*/cluster_recall_path);
+            if (ok)
+                return 0;
         }
 
         std::vector<uint32_t> gt;
@@ -514,8 +529,11 @@ int main(int argc, char **argv) {
             gt_rows = (int)(total_u32 / gt_k);
             gt.resize(total_u32);
 
-            FILE* fg = fopen(gt_bin_path, "rb");
-            if (!fg) { fprintf(stderr, "Cannot open gt-bin: %s\n", gt_bin_path); exit(1); }
+            FILE *fg = fopen(gt_bin_path, "rb");
+            if (!fg) {
+                fprintf(stderr, "Cannot open gt-bin: %s\n", gt_bin_path);
+                exit(1);
+            }
             size_t got = fread(gt.data(), sizeof(uint32_t), gt.size(), fg);
             fclose(fg);
             if (got != gt.size()) {
@@ -524,27 +542,28 @@ int main(int argc, char **argv) {
             }
         }
 
-        Index * index = Index::Read(index_path,mode);
+        Index *index = Index::Read(index_path, mode);
 
         if (cluster_recall && leaf_of_point_path) {
             index->index_setting->cluster_recall = true;
             index->index_setting->leaf_of_point_path = leaf_of_point_path;
             index->index_setting->cluster_recall_path = cluster_recall_path; // CSV (선택)
-            index->index_setting->corpus_size_N = dataset_size; // 빌드 때와 동일
+            index->index_setting->corpus_size_N = dataset_size;              // 빌드 때와 동일
         }
-        QueryEngine * queryengine = new QueryEngine(queries, index, ef, nprobes,
-                                     parallel, nworker, flatt,k);//k
+        QueryEngine *queryengine =
+            new QueryEngine(queries, index, ef, nprobes, parallel, nworker, flatt, k); //k
         QueryEngine::DumpConfig dcfg{};
-        
+
         if (dump_all_leaves) {
             std::string dir = dump_dir;
-            if (!dir.empty() && dir.back() != '/') dir.push_back('/');
+            if (!dir.empty() && dir.back() != '/')
+                dir.push_back('/');
             struct stat st{};
             if (stat(dir.c_str(), &st) != 0) {
                 // 0755로 생성, 이미 있으면 OK
                 if (mkdir(dir.c_str(), 0755) != 0 && errno != EEXIST) {
-                    std::fprintf(stderr, "[ERR] cannot create dump dir: %s (%s)\n",
-                                dir.c_str(), std::strerror(errno));
+                    std::fprintf(stderr, "[ERR] cannot create dump dir: %s (%s)\n", dir.c_str(),
+                                 std::strerror(errno));
                     delete queryengine;
                     delete index;
                     return 1;
@@ -553,17 +572,16 @@ int main(int argc, char **argv) {
         }
 
         dcfg.dump_all_leaves = dump_all_leaves;
-        dcfg.dump_dir        = dump_dir;
+        dcfg.dump_dir = dump_dir;
         queryengine->setDumpConfig(dcfg);
 
-        if (!gt.empty()) queryengine->setGroundTruth(gt.data(), gt_k, gt_rows);
+        if (!gt.empty())
+            queryengine->setGroundTruth(gt.data(), gt_k, gt_rows);
         queryengine->queryBinaryFile(queries_size, k, mode);
 
         delete queryengine;
         delete index;
-
     }
 
     return 0;
-
 }
