@@ -3,8 +3,8 @@
 #include "Index.h"
 #include "QueryEngine.h"
 #include "cluster_recall.h"
-#include "kmeans_shard.h"
-#include "shard_query.h"
+#include "QueryEngine_shard.h"
+#include "make_shard.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -339,7 +339,7 @@ int main(int argc, char **argv) {
     if (mode == 0) {
         using clk = std::chrono::steady_clock;
         auto t_build_all_begin = clk::now();
-        double sec_kmeans_shard = 0.0;
+        double sec_make_shards = 0.0;
         double sec_build_shard_indexes = 0.0;
 
         auto report_build_time = [&]() {
@@ -349,7 +349,7 @@ int main(int argc, char **argv) {
             std::fprintf(stderr,
                          "[BUILD_TIME] total=%.3f sec | kmeans_shard=%.3f sec | "
                          "build_shard_indexes=%.3f sec\n",
-                         sec_build_all, sec_kmeans_shard, sec_build_shard_indexes);
+                         sec_build_all, sec_make_shards, sec_build_shard_indexes);
         };
 
         if (kmeans_k <= 1) {
@@ -379,15 +379,16 @@ int main(int argc, char **argv) {
                 std::fprintf(stderr, "[WARN] failed to write idmap.u32 under %s\n", index_path);
             }
         } else {
-            std::vector<ShardDesc> shards;
-            auto t_kmeans_begin = clk::now();
-            bool ok_kmeans_shard =
-                kmeans_shard(dataset, (int)time_series_size, (size_t)dataset_size, kmeans_k,
-                             kmeans_max_iter, kmeans_seed, shards);
-            auto t_kmeans_end = clk::now();
-            sec_kmeans_shard = std::chrono::duration<double>(t_kmeans_end - t_kmeans_begin).count();
+            std::vector<ShardBuildDesc> shards;
+            auto t_make_shards_begin = clk::now();
+            bool ok_make_shards =
+                make_shards_kmeans(dataset, (int)time_series_size, (size_t)dataset_size, kmeans_k,
+                                   kmeans_max_iter, kmeans_seed, shards);
+            auto t_make_shards_end = clk::now();
+            sec_make_shards =
+                std::chrono::duration<double>(t_make_shards_end - t_make_shards_begin).count();
 
-            if (!ok_kmeans_shard) {
+            if (!ok_make_shards) {
                 std::fprintf(stderr, "[ERR] kmeans_shard failed\n");
                 report_build_time();
                 return 1;
@@ -426,21 +427,23 @@ int main(int argc, char **argv) {
                 std::chrono::duration<double>(t_shard_build_end - t_shard_build_begin).count();
 
             // Prepare shard directories, metadata, and idmaps.
-            if (!prepare_sharded_layout(dataset, shards, index_path)) {
+            if (!prepare_shard_layout(dataset, shards, index_path)) {
                 std::fprintf(stderr, "[ERR] prepare_sharded_layout failed\n");
                 report_build_time();
                 return 1;
             }
             // Save centroids for routing.
-            auto C = compute_kmeans_centroids(dataset, (int)time_series_size, (size_t)dataset_size,
-                                              kmeans_k, kmeans_max_iter, kmeans_seed);
+            auto C = compute_shard_centroids_kmeans(
+                dataset, (int)time_series_size, (size_t)dataset_size, kmeans_k, kmeans_max_iter,
+                kmeans_seed);
             if (C.empty()) {
                 std::fprintf(stderr, "[ERR] centroids empty\n");
                 report_build_time();
                 return 1;
             }
             std::string cen_path = std::string(index_path) + "/kmeans_centroids.bin";
-            if (!save_centroids_f32(cen_path.c_str(), C.data(), kmeans_k, (int)time_series_size)) {
+            if (!save_shard_centroids_f32(cen_path.c_str(), C.data(), kmeans_k,
+                                          (int)time_series_size)) {
                 std::fprintf(stderr, "[ERR] save_centroids_f32 failed\n");
                 report_build_time();
                 return 1;
@@ -496,14 +499,15 @@ int main(int argc, char **argv) {
             }
         }
 
-        // If sharded layout exists, shard_query.cpp handles it.
+        // If sharded layout exists, QueryEngine_shard.cpp handles it.
         if (!dump_all_leaves) {
             bool ok =
-                try_run_sharded_query(index_path, queries, queries_size, (int)time_series_size, k,
-                                      (unsigned int)ef, nprobes, sprobes, gt_bin_path,
-                                      /*enable_cluster_recall=*/(cluster_recall),
-                                      /*global_leaf_of_point_path=*/nullptr,
-                                      /*cluster_recall_csv_path=*/cluster_recall_path);
+                try_run_queryengine_sharded_query(index_path, queries, queries_size,
+                                                  (int)time_series_size, k, (unsigned int)ef,
+                                                  nprobes, sprobes, gt_bin_path,
+                                                  /*enable_cluster_recall=*/(cluster_recall),
+                                                  /*global_leaf_of_point_path=*/nullptr,
+                                                  /*cluster_recall_csv_path=*/cluster_recall_path);
             if (ok)
                 return 0;
         }

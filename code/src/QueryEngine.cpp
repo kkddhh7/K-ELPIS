@@ -4,7 +4,7 @@
 #include "QueryEngine.h"
 
 #include "Index.h"
-#include "shard_query.h"
+#include "QueryEngine_shard.h"
 
 #include <algorithm>
 #include <chrono>

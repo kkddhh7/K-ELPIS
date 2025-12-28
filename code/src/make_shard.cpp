@@ -1,5 +1,5 @@
-// K-means sharding implementation for dataset partitioning.
-#include "kmeans_shard.h"
+// Shard construction implementation for dataset partitioning.
+#include "make_shard.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -204,8 +204,8 @@ struct KMeans {
 };
 
 // ---------- Public API ----------
-std::vector<float> compute_kmeans_centroids(const char *dataset_path, int D, size_t N_limit, int K,
-                                            int max_iter, std::uint64_t seed) {
+std::vector<float> compute_shard_centroids_kmeans(const char *dataset_path, int D, size_t N_limit,
+                                                  int K, int max_iter, std::uint64_t seed) {
     size_t Nfile = file_num_records_(dataset_path, D);
     if (Nfile == 0)
         return {};
@@ -223,7 +223,7 @@ std::vector<float> compute_kmeans_centroids(const char *dataset_path, int D, siz
     return km.centroids; // (K*D)
 }
 
-bool save_centroids_f32(const char *path, const float *C, int K, int D) {
+bool save_shard_centroids_f32(const char *path, const float *C, int K, int D) {
     FILE *f = std::fopen(path, "wb");
     if (!f)
         return false;
@@ -234,7 +234,7 @@ bool save_centroids_f32(const char *path, const float *C, int K, int D) {
 }
 
 static bool write_shards_(const char *dataset_path, int D, const int *assignments, size_t N, int K,
-                          std::vector<ShardDesc> &out) {
+                          std::vector<ShardBuildDesc> &out) {
     out.clear();
     out.resize(K);
 
@@ -313,8 +313,8 @@ static bool write_shards_(const char *dataset_path, int D, const int *assignment
     return true;
 }
 
-bool kmeans_shard(const char *dataset_path, int D, size_t N_limit, int K, int max_iter,
-                  uint64_t seed, std::vector<ShardDesc> &out) {
+bool make_shards_kmeans(const char *dataset_path, int D, size_t N_limit, int K, int max_iter,
+                        uint64_t seed, std::vector<ShardBuildDesc> &out) {
     size_t Nfile = file_num_records_(dataset_path, D);
     if (Nfile == 0)
         return false;
@@ -338,8 +338,8 @@ bool kmeans_shard(const char *dataset_path, int D, size_t N_limit, int K, int ma
     return write_shards_(dataset_path, D, assign.data(), N, K, out);
 }
 
-bool prepare_sharded_layout(const char *dataset_path, const std::vector<ShardDesc> &shards,
-                            const char *indexes_root) {
+bool prepare_shard_layout(const char *dataset_path, const std::vector<ShardBuildDesc> &shards,
+                          const char *indexes_root) {
     // 1) Create indexes_root/shards.meta.
     if (!ensure_dir_(indexes_root)) {
         std::fprintf(stderr, "[ERR] cannot create/verify dir: %s\n", indexes_root);

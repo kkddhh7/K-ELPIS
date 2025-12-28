@@ -1,5 +1,5 @@
-// Shard-aware query path for K-ELPIS.
-#include "shard_query.h"
+// QueryEngine sharded query path for K-ELPIS.
+#include "QueryEngine_shard.h"
 
 #include "Index.h"
 #include "Node.h"
@@ -92,11 +92,13 @@ static inline uint64_t make_sl_key(uint32_t s, uint32_t l) {
 }
 
 // ---------- Main entry ----------
-bool try_run_sharded_query(const char *index_root, const char *queries_path,
-                           unsigned int queries_size, int D, unsigned int k, unsigned int ef,
-                           unsigned int nprobes, unsigned int sprobes, const char *gt_bin_path,
-                           bool enable_cluster_recall, const char *global_leaf_of_point_path,
-                           const char *cluster_recall_csv_path) {
+bool try_run_queryengine_sharded_query(const char *index_root, const char *queries_path,
+                                       unsigned int queries_size, int D, unsigned int k,
+                                       unsigned int ef, unsigned int nprobes,
+                                       unsigned int sprobes, const char *gt_bin_path,
+                                       bool enable_cluster_recall,
+                                       const char *global_leaf_of_point_path,
+                                       const char *cluster_recall_csv_path) {
     (void)sprobes;
     (void)global_leaf_of_point_path;
     // ----- GT loading -----
@@ -245,7 +247,7 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
 
         const float *qptr = qvec.data();
 
-        // --- (qi loop) inside try_run_sharded_query ---
+        // --- (qi loop) inside try_run_queryengine_sharded_query ---
         std::priority_queue<std::pair<float, uint32_t>>
             global_topk; // (dist, global_id), keep size<=k
 
