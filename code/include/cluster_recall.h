@@ -1,4 +1,4 @@
-// cluster_recall.h
+// Cluster recall logging interfaces.
 #pragma once
 #include <cstdint>
 #include <cstdio>
@@ -30,13 +30,13 @@ struct LeafOfPointReader {
 struct ClusterRecallLogger {
     FILE *fp = nullptr;
     bool open(const std::string &path);
-    // 기존: 집계만
+    // Aggregate-only row.
     void write_row(uint32_t qid, int hit, int num_selected_leaves);
-    // 추가: 단일-인덱스(글로벌 리프ID)용 상세 컬럼
+    // Detailed row for single index (global leaf ids).
     void write_row_full(uint32_t qid, int hit, int num_selected_leaves,
                         const std::vector<uint32_t> &selected_leaves,
                         const std::vector<uint32_t> &gt_leaves);
-    // 추가: 샤딩(s, local_leaf) 페어로 기록
+    // Detailed row for sharded layout using (shard, local_leaf) pairs.
     void write_row_full_pairs(uint32_t qid, int hit, int num_selected_leaves,
                               const std::vector<std::pair<uint32_t, uint32_t>> &selected_sl,
                               const std::vector<std::pair<uint32_t, uint32_t>> &gt_sl);

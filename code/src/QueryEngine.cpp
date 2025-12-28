@@ -1,6 +1,5 @@
-// QueryEngine.cpp
-// Created by zeraph on 25‏/1‏/2021.
-//
+// Query execution engine for K-ELPIS.
+// Handles routing, leaf search, and optional recall logging.
 
 #include "QueryEngine.h"
 
@@ -157,7 +156,7 @@ QueryEngine::QueryEngine(const char *query_filename, Index *index, int ef, unsig
             if (!recall_logger.open(index->index_setting->cluster_recall_path)) {
                 fprintf(stderr, "[ClusterRecall] CSV open failed (path=%s)\n",
                         index->index_setting->cluster_recall_path);
-                // CSV는 선택사항이라 실패해도 계속 감
+                // CSV is optional; continue if open fails.
             }
         }
     }
@@ -168,19 +167,18 @@ void QueryEngine::setEF(Node *node, int ef) {
         return;
 
     if (node->is_leaf) {
-        // 여기서는 '로드 금지' — 이미 로드되어 있으면 ef만 설정
+        // Do not load here; only set ef if already loaded.
         if (node->leafgraph) {
             node->leafgraph->setEf(ef);
         }
-        // 로드가 필요하면 searchGraphLeaf() 단계에서 로드 (이미 방어코드 있음)
+        // If load is needed, searchGraphLeaf() handles it.
     } else {
         setEF(node->left_child, ef);
         setEF(node->right_child, ef);
     }
 }
 void QueryEngine::queryBinaryFile(int q_num, unsigned int k, int mode) {
-    // Record start time
-    auto start = now();
+        auto start = now();
 
     routing_sec_sum = 0.0;
     hnsw_sec_sum = 0.0;
@@ -222,10 +220,10 @@ void QueryEngine::queryBinaryFile(int q_num, unsigned int k, int mode) {
 
         if (dump_cfg_.dump_all_leaves) {
             if (dump_cfg_.shard_id >= 0) {
-                // 샤딩 모드: 공용 파일에 바로 기록
+                // Sharded mode: write into the shared file.
                 dump_all_shard_leaf_lb(qi, qvec);
             } else {
-                // 단일 인덱스
+                // Single index.
                 dump_all_leaves_lb_eapca(qi, qvec);
             }
         }
@@ -301,7 +299,7 @@ void searchflat(Node *node, unsigned int entrypoint, const void *data_point, siz
             if (neighborid < 0 || (size_t)neighborid >= g->max_elements_) {
                 fprintf(stderr, "[OOB] neighbor=%d max=%zu leaf=%u\n", neighborid,
                         (size_t)g->max_elements_, node->id);
-                continue; // 임시로 스킵
+                continue; // Skip invalid entry.
             }
 
             _mm_prefetch((char *)(threadvisits + *(data + j + 1)), _MM_HINT_T0);
@@ -348,14 +346,14 @@ void searchGraphLeaf(
     std::priority_queue<std::pair<float, unsigned int>, std::vector<std::pair<float, unsigned int>>>
         &top_candidates,
     float &bsf, querying_stats &stats, unsigned short *flags, unsigned short &flag, Index *idx) {
-    // leafgraph 없으면 즉시 로드 시도
+    // Load leafgraph if missing.
     if (!node->leafgraph) {
         try {
             node->loadGraph(idx);
         } catch (const std::exception &e) {
             fprintf(stderr, "[WARN] loadGraph failed at leaf %u: %s\n", (unsigned)node->id,
                     e.what());
-            return; // 이 리프는 건너뛰고 계속 진행
+            return; // Skip this leaf and continue.
         }
     }
     auto g = node->leafgraph;
@@ -428,9 +426,9 @@ void QueryEngine::searchNpLeafParallel(ts_type *query_ts, unsigned int k, unsign
     searchGraphLeaf(App_node, query_ts, k, top_candidates, App_bsf, stats, flags, curr_flag,
                     this->index);
     auto t_h1 = Clock::now();
-    double app_time = Sec(t_h1 - t_h0).count(); // ★ 추가
-    hnsw_sec_sum += app_time;                   // 기존 누적
-    app_hnsw_sec_sum += app_time;               // ★ App leaf 전용 누적
+    double app_time = Sec(t_h1 - t_h0).count(); // Track app leaf time.
+    hnsw_sec_sum += app_time;                   // Overall HNSW time.
+    app_hnsw_sec_sum += app_time;               // App-leaf-only time.
 
     std::vector<uint32_t> selected_leaves_vec;
     std::vector<std::pair<uint32_t, float>> selected_pairs;
@@ -452,7 +450,7 @@ void QueryEngine::searchNpLeafParallel(ts_type *query_ts, unsigned int k, unsign
             auto pr = top_candidates.top(); // (dist, id)
             idx = (int)top_candidates.size() - 1;
             results[idx] = pr.first;
-            result_ids[idx] = pr.second; // ✅ ID 저장
+            result_ids[idx] = pr.second; // Store id.
             top_candidates.pop();
         }
 
@@ -525,14 +523,14 @@ void QueryEngine::searchNpLeafParallel(ts_type *query_ts, unsigned int k, unsign
                 const int limit = (int)want_more;
                 int insert_from = std::min<int>(candidates_count, limit) - 1;
 
-                // 오른쪽으로 한 칸 밀기(단, limit-1 초과 금지)
+                // Shift right by one (bounded by limit - 1).
                 while (insert_from >= 0 && n->distance < candidates[insert_from].distance) {
                     if (insert_from + 1 < limit) {
                         candidates[insert_from + 1] = candidates[insert_from];
                     }
                     insert_from--;
                 }
-                // 실제 삽입(버퍼 한계 내에서만)
+                // Insert within buffer limit.
                 if (insert_from + 1 < limit) {
                     candidates[insert_from + 1].node = n->node;
                     candidates[insert_from + 1].distance = n->distance;
@@ -580,20 +578,19 @@ void QueryEngine::searchNpLeafParallel(ts_type *query_ts, unsigned int k, unsign
                  i < candidates_count && selected_leaves_vec.size() < target_leaves; ++i) {
                 uint32_t lid = (uint32_t)candidates[i].node->id;
                 selected_leaves_vec.push_back(lid);
-                selected_pairs.emplace_back(lid, candidates[i].distance); // 후보에 저장된 min-dist
+                selected_pairs.emplace_back(lid, candidates[i].distance); // Min-dist stored in candidates.
             }
         }
 
         // =============================
-        // A) 비병렬(single-thread) 경로
+        // A) Single-thread path
         // =============================
         if (!parallel) {
-            // 상위에서 첫 리프(App_node)는 이미 탐색했으니,
-            // 추가로 볼 리프 수 = nprobes (혹은 candidates_count) 중 작은 쪽
+            // App leaf already searched; limit extra leaves by nprobes/candidates.
             unsigned int need = (target_leaves > 1) ? (target_leaves - 1) : 0;
             for (unsigned int i = 0; i < std::min(candidates_count, need); ++i) {
                 if (candidates[i].node == App_node)
-                    continue; // 이미 탐색한 리프는 스킵
+                    continue; // Skip already searched leaf.
                 float local_bsf = FLT_MAX;
 
                 auto t_h2 = Clock::now();
@@ -604,7 +601,7 @@ void QueryEngine::searchNpLeafParallel(ts_type *query_ts, unsigned int k, unsign
             }
 
             auto t_m0 = Clock::now();
-            // 결과 복사 (거리+ID)
+            // Copy results (distance + id).
             while ((int)top_candidates.size() > (int)k)
                 top_candidates.pop();
             int idx;
@@ -625,7 +622,7 @@ void QueryEngine::searchNpLeafParallel(ts_type *query_ts, unsigned int k, unsign
             last_selected_leaves_ = selected_leaves_vec;
             last_selected_leaf_pairs_ = selected_pairs;
 
-            // ▼▼ 여기 추가
+            // Recall logging (optional).
             if (recall_enabled && gt_ptr && gt_k > 0 && gt_rows > 0 && (int)running_qid < gt_rows) {
                 if (running_qid < 3) {
                     const uint32_t *gt_row = gt_ptr + (size_t)running_qid * gt_k;
@@ -645,9 +642,7 @@ void QueryEngine::searchNpLeafParallel(ts_type *query_ts, unsigned int k, unsign
                 log_cluster_recall_(selected_leaves_vec);
             }
 
-            // ▲▲ 여기 추가 끝
-
-            // 정리
+            // Cleanup.
             while ((n = static_cast<query_result *>(pqueue_pop(pq))))
                 free(n);
             if (candidate_leaves) {
@@ -724,7 +719,7 @@ void QueryEngine::searchNpLeafParallel(ts_type *query_ts, unsigned int k, unsign
         std::priority_queue<std::pair<float, unsigned int>,
                             std::vector<std::pair<float, unsigned int>>>
             merged;
-        { // 마스터 힙 흡수
+        { // Merge master heap.
             auto tmp = top_candidates;
             while (!tmp.empty()) {
                 merged.emplace(tmp.top());
@@ -733,7 +728,7 @@ void QueryEngine::searchNpLeafParallel(ts_type *query_ts, unsigned int k, unsign
                 tmp.pop();
             }
         }
-        for (int i = 1; i < nworker; i++) { // 워커 힙 흡수
+        for (int i = 1; i < nworker; i++) { // Merge worker heaps.
             auto *heap = qwdata[i].top_candidates;
             while (heap && !heap->empty()) {
                 merged.emplace(heap->top());
@@ -773,7 +768,7 @@ void QueryEngine::searchNpLeafParallel(ts_type *query_ts, unsigned int k, unsign
         last_selected_leaves_ = selected_leaves_vec;
         last_selected_leaf_pairs_ = selected_pairs;
 
-        // ▼▼ 여기 추가
+        // Recall logging (optional).
         if (recall_enabled && gt_ptr && gt_k > 0 && gt_rows > 0 && (int)running_qid < gt_rows) {
             if (running_qid < 3) {
                 const uint32_t *gt_row = gt_ptr + (size_t)running_qid * gt_k;
@@ -792,8 +787,6 @@ void QueryEngine::searchNpLeafParallel(ts_type *query_ts, unsigned int k, unsign
             }
             log_cluster_recall_(selected_leaves_vec);
         }
-        // ▲▲ 여기 추가 끝
-
         // Free the nodes that were not popped.
         while ((n = static_cast<query_result *>(pqueue_pop(pq))))
             free(n);
@@ -809,7 +802,7 @@ void QueryEngine::searchNpLeafParallel(ts_type *query_ts, unsigned int k, unsign
 inline void QueryEngine::printKNN(float *results, int k, double time, queue<unsigned int> &visited,
                                   bool para) {
     if (silent) {
-        // verbose 출력만 생략하고, evaluator용 PRED 라인은 유지
+        // Suppress verbose output but keep the PRED line for the evaluator.
         printf("PRED ");
         for (int i = 0; i < k; i++) {
             printf("%u", result_ids ? result_ids[i] : 0);
@@ -818,7 +811,7 @@ inline void QueryEngine::printKNN(float *results, int k, double time, queue<unsi
         }
         printf("\n");
 
-        // 통계는 원복
+        // Reset stats.
         for (; !visited.empty(); visited.pop()) {
         }
         for (int i = 0; i < k; i++)
@@ -875,8 +868,8 @@ void QueryEngine::log_cluster_recall_(const std::vector<uint32_t> &selected) {
     std::unordered_set<uint32_t> selected_set(selected.begin(), selected.end());
     uint32_t qid = this->running_qid;
 
-    int hits = 0;                    // <-- 개수로 변경
-    std::vector<uint32_t> gt_leaves; // 추가: GT 리프 목록
+    int hits = 0;                    // Hit count.
+    std::vector<uint32_t> gt_leaves; // GT leaf list.
     gt_leaves.reserve(gt_k);
     const uint32_t *gt_row = gt_ptr + (size_t)qid * (size_t)gt_k;
     for (int i = 0; i < gt_k; ++i) {
@@ -895,7 +888,7 @@ void QueryEngine::log_cluster_recall_(const std::vector<uint32_t> &selected) {
     }
 }
 
-// [PATCH:sprobes-2] Implementation of searchSingle()
+// searchSingle implementation (sprobes path).
 bool QueryEngine::searchSingle(ts_type *query_ts, unsigned int k, unsigned int nprobes,
                                std::vector<std::pair<float, uint32_t>> &out_ids_and_dists,
                                std::vector<uint32_t> *optional_selected_leaves,
@@ -910,7 +903,7 @@ bool QueryEngine::searchSingle(ts_type *query_ts, unsigned int k, unsigned int n
         visited.pop();
     this->curr_flag++;
 
-    // 한 건 질의 (기존 내부 탐색 재사용)
+    // Single-query path (reuse internal search).
     searchNpLeafParallel(query_ts, k, nprobes);
 
     if (optional_selected_leaves) {
@@ -958,7 +951,7 @@ bool QueryEngine::routeOnly(ts_type *query_ts, unsigned int max_leaves,
     if (!index || !index->first_node)
         return false;
 
-    // 1) App leaf 찾기 (기존 searchNpLeafParallel의 루트-다운 라우팅 재사용)
+    // 1) Find app leaf (reuse root-down routing).
     Node *app = index->first_node;
     while (app && !app->is_leaf) {
         if (app->node_split_policy_route_to_left(query_ts))
@@ -969,14 +962,14 @@ bool QueryEngine::routeOnly(ts_type *query_ts, unsigned int max_leaves,
     if (!app)
         return false;
 
-    // 2) priority queue로 min-distance 하한 기반 후보 수집 (App leaf를 첫 원소로)
+    // 2) Collect candidates by min-distance lower bound (app leaf first).
     out_leaf_pairs.reserve(max_leaves > 0 ? max_leaves : 1);
     float app_lb = app->calculate_node_min_distance(index, query_ts, stats);
     out_leaf_pairs.emplace_back((uint32_t)app->id, app_lb);
     if (max_leaves == 1)
         return true;
 
-    // best-first 확장
+    // Best-first expansion.
     pqueue_t *pq_local =
         pqueue_init(Node::num_leaf_node, cmp_pri, get_pri, set_pri, get_pos, set_pos);
     auto push_node = [&](Node *n, float d) {
@@ -1005,7 +998,7 @@ bool QueryEngine::routeOnly(ts_type *query_ts, unsigned int max_leaves,
             free(it);
             continue;
         }
-        // 좌/우 자식 확장
+        // Expand left/right children.
         float dl = n->left_child->calculate_node_min_distance(index, query_ts, stats);
         float dr = n->right_child->calculate_node_min_distance(index, query_ts, stats);
         if (!seen.count(n->left_child))
@@ -1015,7 +1008,7 @@ bool QueryEngine::routeOnly(ts_type *query_ts, unsigned int max_leaves,
         free(it);
     }
 
-    // 남은 노드 free
+    // Free remaining nodes.
     query_result *rest;
     while ((rest = (query_result *)pqueue_pop(pq_local)))
         free(rest);
@@ -1029,11 +1022,11 @@ bool QueryEngine::hnswAtLeaf(ts_type *query_ts, unsigned int k, uint32_t leaf_id
     if (!leaf)
         return false;
 
-    // leafgraph 보장 + ef 세팅 (searchGraphLeaf 내부가 알아서 처리하지만, 선제 setEF)
+    // Ensure leafgraph and set ef (searchGraphLeaf also guards this).
     if (leaf->leafgraph)
         leaf->leafgraph->setEf(std::max(index->ef, (int)k));
 
-    // 한 리프에서만 HNSW
+    // Run HNSW in a single leaf.
     std::priority_queue<std::pair<float, unsigned int>, std::vector<std::pair<float, unsigned int>>>
         heap;
     float bsf = FLT_MAX;
@@ -1041,7 +1034,7 @@ bool QueryEngine::hnswAtLeaf(ts_type *query_ts, unsigned int k, uint32_t leaf_id
 
     out_ids_and_dists.clear();
     out_ids_and_dists.reserve(k);
-    // 거리가 작은 순으로 반환
+    // Return in ascending distance order.
     std::vector<std::pair<float, uint32_t>> tmp;
     while (!heap.empty()) {
         tmp.emplace_back(heap.top().first, heap.top().second);
@@ -1056,7 +1049,7 @@ Node *QueryEngine::findLeafById_(Node *cur, uint32_t want) {
     if (!cur)
         return nullptr;
     if (cur->is_leaf) {
-        // Node::id 타입이 size_t/uint64_t일 수 있으니 캐스팅
+        // Node::id may be size_t/uint64_t; cast before compare.
         return (static_cast<uint32_t>(cur->id) == want) ? cur : nullptr;
     }
     if (auto *l = findLeafById_(cur->left_child, want))

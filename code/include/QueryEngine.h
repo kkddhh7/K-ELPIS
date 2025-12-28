@@ -1,6 +1,4 @@
-//
-// Created by zeraph on 25‏/1‏/2021.
-//
+// Query engine interfaces and helpers for K-ELPIS.
 
 #ifndef herculesHNSW_QUERYENGINE_H
 #define herculesHNSW_QUERYENGINE_H
@@ -90,7 +88,7 @@ class QueryEngine {
     unsigned short *flags;
     unsigned short curr_flag;
 
-    const uint32_t *gt_ptr = nullptr; // 외부 GT 포인터 (Q×gt_k)
+    const uint32_t *gt_ptr = nullptr; // External GT pointer (Q x gt_k).
     int gt_k = 0;
     LeafOfPointReader leaf_reader;
     ClusterRecallLogger recall_logger;
@@ -127,11 +125,11 @@ class QueryEngine {
     }
 
     bool routeOnly(ts_type *query_ts,
-                   unsigned int max_leaves, // 0이면 제한 없음
+                   unsigned int max_leaves, // 0 means no limit.
                    std::vector<std::pair<uint32_t, float>> &out_leaf_pairs);
 
     bool hnswAtLeaf(ts_type *query_ts, unsigned int k,
-                    uint32_t leaf_id, // Node::id (너희 코드 1-based면 +1 맞춰서 호출)
+                    uint32_t leaf_id, // Node::id (if your code is 1-based, adjust at call site).
                     std::vector<std::pair<float, uint32_t>> &out_ids_and_dists);
 
     bool searchAtLeaf(uint32_t leaf_id_local, ts_type *query_ts, unsigned int k,

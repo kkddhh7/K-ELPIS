@@ -1,4 +1,5 @@
-// main.cpp
+// K-ELPIS CLI entry point.
+// Supports build, query, and sharded workflows with optional recall logging.
 #include "Index.h"
 #include "QueryEngine.h"
 #include "cluster_recall.h"
@@ -34,7 +35,7 @@ static bool write_idmap_u32_file(const std::string &index_dir, uint32_t N) {
         return false;
     }
 
-    const size_t CHUNK = 1u << 20; // 1M씩 스트리밍
+    const size_t CHUNK = 1u << 20; // Stream in 1M chunks.
     std::vector<uint32_t> buf(std::min<size_t>(CHUNK, N));
     uint64_t written = 0;
 
@@ -334,7 +335,7 @@ int main(int argc, char **argv) {
         }
     }
 
-    ///CREATE INDEX
+    // Build index (mode == 0).
     if (mode == 0) {
         using clk = std::chrono::steady_clock;
         auto t_build_all_begin = clk::now();
@@ -356,7 +357,7 @@ int main(int argc, char **argv) {
                 Index::initIndex(index_path, time_series_size, buffered_memory_size * 1024,
                                  init_segments, leaf_size, efConstruction, M);
 
-            // (1) leaf_of_point.mmap 경로 자동 결정 + cluster_recall 강제 on
+            // Resolve leaf_of_point.mmap path and force cluster_recall on.
             std::string auto_leaf_path;
             const char *leaf_path_c = leaf_of_point_path;
             if (!leaf_path_c) {
@@ -365,15 +366,15 @@ int main(int argc, char **argv) {
                                  "leaf_of_point.mmap";
                 leaf_path_c = auto_leaf_path.c_str();
             }
-            index->index_setting->cluster_recall = true;                      // 비샤딩도 항상 기록
-            index->index_setting->leaf_of_point_path = ::strdup(leaf_path_c); // 수명 보장
-            index->index_setting->corpus_size_N = dataset_size;               // 0-base N
+            index->index_setting->cluster_recall = true; // Always record even for non-sharded.
+            index->index_setting->leaf_of_point_path = ::strdup(leaf_path_c); // Ensure lifetime.
+            index->index_setting->corpus_size_N = dataset_size;               // 0-based N.
 
-            // (2) 인덱스 빌드 (빌드 중 LeafOfPointWriter가 leaf_of_point.mmap에 기록)
+            // Build index; LeafOfPointWriter records to leaf_of_point.mmap.
             index->buildIndexFromBinaryData(dataset, dataset_size);
             index->write();
 
-            // (3) idmap.u32 생성 (0..N-1)
+            // Write idmap.u32 (0..N-1).
             if (!write_idmap_u32_file(index_path, dataset_size)) {
                 std::fprintf(stderr, "[WARN] failed to write idmap.u32 under %s\n", index_path);
             }
@@ -394,7 +395,7 @@ int main(int argc, char **argv) {
 
             auto t_shard_build_begin = clk::now();
             for (int c = 0; c < kmeans_k; c++) {
-                Node::ResetStatics(); // static 변수 초기화 (num_leaf_node 등)
+                Node::ResetStatics(); // Reset static counters (num_leaf_node, etc.).
 
                 std::string base = std::string(index_path);
                 if (!base.empty() && base.back() != '/')
@@ -424,13 +425,13 @@ int main(int argc, char **argv) {
             sec_build_shard_indexes =
                 std::chrono::duration<double>(t_shard_build_end - t_shard_build_begin).count();
 
-            // 샤드 디렉토리/메타/idmap 준비
+            // Prepare shard directories, metadata, and idmaps.
             if (!prepare_sharded_layout(dataset, shards, index_path)) {
                 std::fprintf(stderr, "[ERR] prepare_sharded_layout failed\n");
                 report_build_time();
                 return 1;
             }
-            // 센트로이드 저장 (라우팅용)
+            // Save centroids for routing.
             auto C = compute_kmeans_centroids(dataset, (int)time_series_size, (size_t)dataset_size,
                                               kmeans_k, kmeans_max_iter, kmeans_seed);
             if (C.empty()) {
@@ -445,7 +446,7 @@ int main(int argc, char **argv) {
                 return 1;
             }
             {
-                // 모든 샤드 파일 삭제
+                // Remove shard data files.
                 for (const auto &sh : shards) {
                     if (!sh.data_path.empty()) {
                         if (std::remove(sh.data_path.c_str()) == 0) {
@@ -465,8 +466,7 @@ int main(int argc, char **argv) {
                     }
                 }
 
-                // 샤드 파일들이 들어있던 디렉토리(예: <dataset_dir>/<stem>_sK)도 비었으면 제거
-                // 모든 샤드가 같은 폴더에 생성되므로 첫 샤드의 data_path 기준으로 디렉토리 판단
+                // Remove shard directory if it becomes empty (all shards share one folder).
                 if (!shards.empty() && !shards[0].data_path.empty()) {
                     std::string shard_dir = dirname_simple_(shards[0].data_path);
                     if (is_dir_empty_(shard_dir)) {
@@ -496,7 +496,7 @@ int main(int argc, char **argv) {
             }
         }
 
-        // 샤딩 레이아웃이면 shard_query.cpp에서 전부 처리하고 return
+        // If sharded layout exists, shard_query.cpp handles it.
         if (!dump_all_leaves) {
             bool ok =
                 try_run_sharded_query(index_path, queries, queries_size, (int)time_series_size, k,
@@ -547,11 +547,11 @@ int main(int argc, char **argv) {
         if (cluster_recall && leaf_of_point_path) {
             index->index_setting->cluster_recall = true;
             index->index_setting->leaf_of_point_path = leaf_of_point_path;
-            index->index_setting->cluster_recall_path = cluster_recall_path; // CSV (선택)
-            index->index_setting->corpus_size_N = dataset_size;              // 빌드 때와 동일
+            index->index_setting->cluster_recall_path = cluster_recall_path; // CSV (optional).
+            index->index_setting->corpus_size_N = dataset_size;              // Match build N.
         }
         QueryEngine *queryengine =
-            new QueryEngine(queries, index, ef, nprobes, parallel, nworker, flatt, k); //k
+            new QueryEngine(queries, index, ef, nprobes, parallel, nworker, flatt, k);
         QueryEngine::DumpConfig dcfg{};
 
         if (dump_all_leaves) {
@@ -560,7 +560,7 @@ int main(int argc, char **argv) {
                 dir.push_back('/');
             struct stat st{};
             if (stat(dir.c_str(), &st) != 0) {
-                // 0755로 생성, 이미 있으면 OK
+                // Create with 0755; ok if it already exists.
                 if (mkdir(dir.c_str(), 0755) != 0 && errno != EEXIST) {
                     std::fprintf(stderr, "[ERR] cannot create dump dir: %s (%s)\n", dir.c_str(),
                                  std::strerror(errno));

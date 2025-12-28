@@ -1,21 +1,18 @@
-// code_node_eval/src/analyze_leaf_aabb.cpp
-// 각 leaf HNSW 그래프에 저장된 벡터들로부터:
-//  1) leaf별 각 차원의 min/max (AABB 박스)
-//  2) leaf 박스끼리 몇 개 차원에서 구간이 겹치는지, 평균 overlap 비율
+// analyze_leaf_aabb.cpp
+// Analyze per-leaf AABB bounds and overlap metrics for HNSW leaf graphs.
 //
-// 사용법:
+// Usage:
 //   ./analyze_leaf_aabb <index_dir> <out_prefix> [dim]
 //
-// 예:
+// Example:
 //   ./analyze_leaf_aabb \
 //     /home/u-kdh/ELPIS_kmeans/deep1M_indexes/lp5/c1 \
 //     /home/u-kdh/ELPIS_kmeans/leaf_rel/deep1M_lp5_ \
 //     96
 //
-// 출력:
+// Outputs:
 //   <out_prefix>aabb_per_dim.csv
 //     leaf_uid,leaf_size,dim,min,max
-//
 //   <out_prefix>aabb_overlap_pairs.csv
 //     leaf_i,leaf_j,num_overlap_dims,frac_overlap_dims,any_overlap,full_box_intersect,mean_overlap_ratio
 
@@ -36,7 +33,7 @@ using std::cerr;
 using std::cout;
 using std::endl;
 
-// leaf 하나에 대한 AABB 정보
+// AABB info for a single leaf.
 struct LeafBox {
     unsigned long leaf_uid;
     unsigned int leaf_size;    // node_size
@@ -44,7 +41,7 @@ struct LeafBox {
     std::vector<ts_type> maxv; // [dim]
 };
 
-// HNSW 내부 벡터들을 순회하면서 per-dim min/max 계산
+// Compute per-dimension min/max by scanning HNSW vectors.
 static LeafBox compute_leaf_aabb(Node *node, unsigned int dim) {
     if (!node || !node->leafgraph) {
         throw std::runtime_error("compute_leaf_aabb: node or leafgraph is null");
@@ -53,7 +50,7 @@ static LeafBox compute_leaf_aabb(Node *node, unsigned int dim) {
     using HNSW = hnswlib::HierarchicalNSW<ts_type>;
     auto *hnsw = reinterpret_cast<HNSW *>(node->leafgraph);
 
-    // hnswlib 기본 구현에서는 cur_element_count 가 현재 element 수
+    // In hnswlib, cur_element_count is the current element count.
     size_t cur = hnsw->cur_element_count;
     if (cur == 0) {
         throw std::runtime_error("compute_leaf_aabb: leafgraph has 0 elements");
@@ -66,7 +63,7 @@ static LeafBox compute_leaf_aabb(Node *node, unsigned int dim) {
     box.maxv.assign(dim, -std::numeric_limits<ts_type>::infinity());
 
     for (size_t internal_id = 0; internal_id < cur; ++internal_id) {
-        // (삭제 개념이 없다면 삭제 체크는 생략)
+        // If deletions are not used, skip deleted checks.
         const ts_type *vec = (const ts_type *)hnsw->getDataByInternalId(internal_id);
         if (!vec) {
             throw std::runtime_error("compute_leaf_aabb: getDataByInternalId returned nullptr");
@@ -94,7 +91,7 @@ int main(int argc, char **argv) {
     std::string index_dir = argv[1];
     std::string out_prefix = argv[2];
 
-    // 데이터셋 차원 (deep 계열은 96이므로 기본값 96으로)
+    // Dataset dimension (deep datasets default to 96).
     unsigned int dim = 96;
     if (argc >= 4) {
         dim = static_cast<unsigned int>(std::stoul(argv[3]));
@@ -105,14 +102,14 @@ int main(int argc, char **argv) {
 
     cout << "[INFO] loading index from: " << index_dir << " (dim=" << dim << ")" << endl;
 
-    // Index 로드
+    // Load index.
     Index *index = Index::Read(const_cast<char *>(index_dir.c_str()), dim);
     if (!index) {
         cerr << "[ERROR] Index::Read failed for " << index_dir << endl;
         return 1;
     }
 
-    // leaf 목록 가져오기
+    // Fetch leaf list.
     Node **leaves = index->getLeaves();
     int num_leaves = static_cast<int>(Node::num_leaf_node);
     if (!leaves || num_leaves <= 0) {
@@ -123,7 +120,7 @@ int main(int argc, char **argv) {
 
     cout << "[INFO] #leaves = " << num_leaves << endl;
 
-    // 각 leaf에 대해 HNSW 로드 + AABB 계산
+    // Load HNSW per leaf and compute AABB.
     std::vector<LeafBox> boxes;
     boxes.reserve(num_leaves);
 
@@ -132,7 +129,7 @@ int main(int argc, char **argv) {
         if (!node)
             continue;
 
-        // 필요 시 leafgraph 로드
+        // Load leafgraph if needed.
         node->loadGraph(index);
 
         LeafBox box = compute_leaf_aabb(node, dim);
@@ -144,7 +141,7 @@ int main(int argc, char **argv) {
              << endl;
     }
 
-    // ---------- 1) per-dim AABB 덤프 ----------
+    // ---------- 1) Per-dimension AABB dump ----------
     std::string per_dim_path = out_prefix + "aabb_per_dim.csv";
     std::ofstream ofs1(per_dim_path);
     if (!ofs1) {
@@ -163,7 +160,7 @@ int main(int argc, char **argv) {
     ofs1.close();
     cout << "[INFO] wrote per-dim AABB to " << per_dim_path << endl;
 
-    // ---------- 2) leaf 간 AABB overlap 덤프 ----------
+    // ---------- 2) Leaf-to-leaf AABB overlap dump ----------
     std::string overlap_path = out_prefix + "aabb_overlap_pairs.csv";
     std::ofstream ofs2(overlap_path);
     if (!ofs2) {

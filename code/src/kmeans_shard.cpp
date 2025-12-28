@@ -1,4 +1,4 @@
-// kmeans_shard.cpp
+// K-means sharding implementation for dataset partitioning.
 #include "kmeans_shard.h"
 
 #include <algorithm>
@@ -13,7 +13,7 @@
 
 using std::size_t;
 
-// ---------- 작은 유틸 ----------
+// ---------- Local helpers ----------
 static bool ensure_dir_(const std::string &path) {
     if (path.empty())
         return false;
@@ -66,16 +66,16 @@ static std::string stem_(const std::string &p) {
     size_t start = (slash == std::string::npos) ? 0 : (slash + 1);
     auto dot = p.find_last_of('.');
     if (dot == std::string::npos || dot < start) {
-        return p.substr(start); // 확장자 없음
+        return p.substr(start); // No extension.
     }
     return p.substr(start, dot - start);
 }
 
-// ---- 간단 KMeans (Lloyd + kmeans++) ----
+// ---- Simple KMeans (Lloyd + kmeans++) ----
 struct KMeans {
     int k, D, max_iter;
     uint64_t seed;
-    float tol;                    // ⬅️ 수렴 허용오차
+    float tol;                    // Convergence tolerance.
     std::vector<float> centroids; // k*D
 
     KMeans(int kk, int DD, int it, uint64_t s, float t = 1e-6f)
@@ -135,18 +135,18 @@ struct KMeans {
         if (k == 1)
             copy_row(&centroids[0], &data[init_idx[0] * D]);
 
-        // Lloyd + 수렴 체크
+        // Lloyd iterations with convergence check.
         std::vector<int> counts(k, 0);
         std::vector<float> acc((size_t)k * D, 0.f);
 
-        // max_iter<=0 이면 안전상한(예: 1000)
+        // If max_iter <= 0, use a safe cap (e.g., 1000).
         int maxit = (max_iter > 0 ? max_iter : 1000);
 
         for (int it = 0; it < maxit; ++it) {
             std::fill(acc.begin(), acc.end(), 0.f);
             std::fill(counts.begin(), counts.end(), 0);
 
-            // 1) 할당 & 누적
+            // 1) Assign and accumulate.
             for (size_t i = 0; i < N; i++) {
                 const float *x = &data[i * D];
                 int best = -1;
@@ -164,12 +164,12 @@ struct KMeans {
                     a[d] += x[d];
             }
 
-            // 2) 새 센트로이드 계산 + 변화량 측정
+            // 2) Recompute centroids and measure change.
             float max_change = 0.f;
             for (int c = 0; c < k; c++) {
                 float *cc = &centroids[(size_t)c * D];
                 if (counts[c] == 0)
-                    continue; // 빈 클러스터: 유지
+                    continue; // Empty cluster: keep.
                 float inv = 1.f / (float)counts[c];
                 for (int d = 0; d < D; ++d) {
                     float newv = acc[(size_t)c * D + d] * inv;
@@ -180,7 +180,7 @@ struct KMeans {
                 }
             }
 
-            // 3) 수렴 조건
+            // 3) Convergence condition.
             if (max_change <= tol)
                 break;
         }
@@ -203,7 +203,7 @@ struct KMeans {
     }
 };
 
-// ---------- 공개 API 구현 ----------
+// ---------- Public API ----------
 std::vector<float> compute_kmeans_centroids(const char *dataset_path, int D, size_t N_limit, int K,
                                             int max_iter, std::uint64_t seed) {
     size_t Nfile = file_num_records_(dataset_path, D);
@@ -238,7 +238,7 @@ static bool write_shards_(const char *dataset_path, int D, const int *assignment
     out.clear();
     out.resize(K);
 
-    // 0) 출력 폴더: <dataset_dir>/<dataset_stem>_s<K>/
+    // 0) Output directory: <dataset_dir>/<dataset_stem>_s<K>/
     std::string dataset(dataset_path);
     std::string out_dir = dirname_(dataset) + "/" + stem_(dataset) + "_s" + std::to_string(K);
     if (!ensure_dir_(out_dir)) {
@@ -246,7 +246,7 @@ static bool write_shards_(const char *dataset_path, int D, const int *assignment
         return false;
     }
 
-    // 1) 샤드별 카운트
+    // 1) Per-shard counts.
     std::vector<size_t> counts(K, 0);
     for (size_t i = 0; i < N; i++) {
         int a = assignments[i];
@@ -255,7 +255,7 @@ static bool write_shards_(const char *dataset_path, int D, const int *assignment
         counts[a]++;
     }
 
-    // 2) 출력 파일 경로 설정 (모두 out_dir 안에)
+    // 2) Output paths (all under out_dir).
     std::string base_stem = stem_(dataset);
     for (int c = 0; c < K; c++) {
         out[c].data_path = out_dir + "/" + base_stem + ".s" + std::to_string(c) + ".bin";
@@ -263,7 +263,7 @@ static bool write_shards_(const char *dataset_path, int D, const int *assignment
         out[c].count = counts[c];
     }
 
-    // 3) 파일 오픈
+    // 3) Open output files.
     std::vector<FILE *> fdata(K, nullptr), fgid(K, nullptr);
     for (int c = 0; c < K; c++) {
         fdata[c] = std::fopen(out[c].data_path.c_str(), "wb");
@@ -279,7 +279,7 @@ static bool write_shards_(const char *dataset_path, int D, const int *assignment
         }
     }
 
-    // 4) 입력 스캔하며 분배
+    // 4) Scan input and distribute.
     FILE *fin = std::fopen(dataset_path, "rb");
     if (!fin) {
         for (int c = 0; c < K; c++) {
@@ -340,7 +340,7 @@ bool kmeans_shard(const char *dataset_path, int D, size_t N_limit, int K, int ma
 
 bool prepare_sharded_layout(const char *dataset_path, const std::vector<ShardDesc> &shards,
                             const char *indexes_root) {
-    // 1) indexes_root/shards.meta 생성
+    // 1) Create indexes_root/shards.meta.
     if (!ensure_dir_(indexes_root)) {
         std::fprintf(stderr, "[ERR] cannot create/verify dir: %s\n", indexes_root);
         return false;
@@ -352,7 +352,7 @@ bool prepare_sharded_layout(const char *dataset_path, const std::vector<ShardDes
         return false;
     }
 
-    // 2) 각 sX 디렉토리 생성 + idmap.u32 복사
+    // 2) Create sX directories and copy idmap.u32.
     for (size_t c = 0; c < shards.size(); ++c) {
         std::string cdir = std::string(indexes_root) + "/s" + std::to_string(c);
         if (!ensure_dir_(cdir)) {
@@ -360,7 +360,7 @@ bool prepare_sharded_layout(const char *dataset_path, const std::vector<ShardDes
             std::fclose(fm);
             return false;
         }
-        // idmap.u32 = <dataset>.sX.gid.bin 을 그대로 복사
+        // idmap.u32 is a copy of <dataset>.sX.gid.bin.
         std::string dst = cdir + "/idmap.u32";
         if (!file_copy_(shards[c].gid_path.c_str(), dst.c_str())) {
             std::fprintf(stderr, "[ERR] copy %s -> %s failed (errno=%d)\n",
@@ -368,7 +368,7 @@ bool prepare_sharded_layout(const char *dataset_path, const std::vector<ShardDes
             std::fclose(fm);
             return false;
         }
-        // shards.meta에는 "sX 디렉토리 경로와 건수" 기록
+        // Record sX directory paths and counts in shards.meta.
         std::fprintf(fm, "%s %zu\n", cdir.c_str(), shards[c].count);
     }
     std::fclose(fm);

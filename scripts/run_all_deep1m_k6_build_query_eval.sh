@@ -3,19 +3,19 @@ set -euo pipefail
 
 # ============================================================
 # K-ELPIS: build + query sweep + eval (deep1M, kmeans_k=6)
-# 실행 위치 가정:
-#   ~/K-ELPIS/scripts 에서 실행 (또는 어디서 실행해도 동작하도록 경로 계산)
+# Assumed execution location:
+#   Run from ~/K-ELPIS/scripts (paths are computed so it works from elsewhere too).
 # ============================================================
 
 # -------------------------
-# 프로젝트 루트/바이너리
+# Project root/binary
 # -------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJ_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"              # ~/K-ELPIS
 BIN="${PROJ_ROOT}/code/Release/ELPIS"
 
 # -------------------------
-# 데이터 경로
+# Dataset paths
 # -------------------------
 DATASET_NAME="deep1M"
 DS_DIR="${HOME}/Data/${DATASET_NAME}"
@@ -27,17 +27,17 @@ GT10_DK2="${DS_DIR}/${DATASET_NAME}_gt_qx10_dk2.bin"
 GT100_IDS="${DS_DIR}/${DATASET_NAME}_gt_qx100_u32.bin"
 GT100_DK2="${DS_DIR}/${DATASET_NAME}_gt_qx100_dk2.bin"
 
-# eval 스크립트(네가 쓰던 경로 유지)
+# Eval script (keep previous path)
 EVAL_PY="${HOME}/ELPIS_kmeans/eval/eval_recall_cli.py"
 
 # -------------------------
-# 출력 경로
+# Output path
 # -------------------------
 OUT_DIR="${PROJ_ROOT}/outputs/${DATASET_NAME}/k6_M16_efC200"
 mkdir -p "${OUT_DIR}"
 
 # -------------------------
-# deep1M 메타
+# deep1M metadata
 # -------------------------
 N=1000000
 D=96
@@ -45,10 +45,10 @@ D=96
 # leaf size
 LEAF_SIZE=$(( N / 10 ))
 
-# 샤딩(클러스터) 수
+# Number of shards (clusters)
 KMEANS_K=6
 
-# HNSW 파라미터
+# HNSW parameters
 M=16
 EFC=200
 EF=200
@@ -56,7 +56,7 @@ EF=200
 TOPK_LIST=(10 100)
 
 # -------------------------
-# 입력 체크
+# Input checks
 # -------------------------
 for f in "${BASE_BIN}" "${QUERY_BIN}" \
          "${GT10_IDS}" "${GT10_DK2}" \
@@ -83,7 +83,7 @@ echo "  sweep: 1..10 step1, then 13..MAX step3"
 echo "======================================================="
 
 # ============================================================
-# 1) BUILD (로그 저장 + [BUILD_TIME] 파싱)
+# 1) BUILD (save log and parse [BUILD_TIME])
 # ============================================================
 echo
 echo "================== [BUILD] =================="
@@ -102,7 +102,7 @@ BUILD_LOG="${OUT_DIR}/build.log"
   --Lb "${EFC}" \
   2>&1 | tee "${BUILD_LOG}"
 
-# main.cpp에서 출력한 [BUILD_TIME] 파싱
+# Parse [BUILD_TIME] printed by main.cpp
 build_total_sec=$(sed -n 's/^\[BUILD_TIME\].*total=\([0-9.]\+\)[[:space:]]*sec.*$/\1/p' "${BUILD_LOG}" | tail -n1)
 kmeans_shard_sec=$(sed -n 's/^\[BUILD_TIME\].*kmeans_shard=\([0-9.]\+\)[[:space:]]*sec.*$/\1/p' "${BUILD_LOG}" | tail -n1)
 build_shard_indexes_sec=$(sed -n 's/^\[BUILD_TIME\].*build_shard_indexes=\([0-9.]\+\)[[:space:]]*sec.*$/\1/p' "${BUILD_LOG}" | tail -n1)
@@ -115,7 +115,7 @@ echo "[INFO] build_total_sec=${build_total_sec}, kmeans_shard_sec=${kmeans_shard
 echo "[DONE] build"
 
 # ============================================================
-# 2) nprobes 최대값: OUT_DIR 아래 .gl 개수로 자동 결정
+# 2) nprobes max: infer from .gl count under OUT_DIR
 # ============================================================
 echo
 echo "================== [NPROBES MAX DETECT] =================="
@@ -133,14 +133,14 @@ if (( MAX_NPROBES <= 0 )); then
 fi
 echo "[INFO] detected total leaf (.gl) count = ${MAX_NPROBES}"
 
-# sweep 리스트
+# Sweep list
 NPROBES_LIST=()
 for ((np=1; np<=10 && np<=MAX_NPROBES; ++np)); do NPROBES_LIST+=("$np"); done
 for ((np=13; np<=MAX_NPROBES; np+=3)); do NPROBES_LIST+=("$np"); done
 echo "[INFO] nprobes sweep: ${NPROBES_LIST[*]}"
 
 # ============================================================
-# 3) QUERY (PRED 생성 + /usr/bin/time wall time 기록)
+# 3) QUERY (generate PRED + record /usr/bin/time wall time)
 # ============================================================
 echo
 echo "================== [QUERY] =================="
@@ -151,7 +151,7 @@ for TOPK in "${TOPK_LIST[@]}"; do
     PRED_OUT="${OUT_DIR}/pred_k${TOPK}_np${NP}.txt"
     TMP_TIME="${PRED_OUT}.time"
 
-    # 이미 있고 PRED 라인 Q개 이상이면 스킵
+    # Skip if present and has >= Q PRED lines.
     if [[ -s "${PRED_OUT}" ]] && [[ "$(grep -c '^PRED ' "${PRED_OUT}" || true)" -ge "${Q}" ]]; then
       echo "  [SKIP] K=${TOPK} nprobes=${NP} (already have ${Q} preds)"
       continue
@@ -186,7 +186,7 @@ for TOPK in "${TOPK_LIST[@]}"; do
     rm -f "${TMP_TIME}"
     : "${elapsed:=0}"
 
-    # 충돌 방지: [Total] 말고 [WALL]
+    # Avoid conflicts: use [WALL] instead of [Total].
     printf '[WALL] %s(sec)\n' "${elapsed}" >> "${PRED_OUT}"
   done
 done
@@ -195,8 +195,8 @@ echo "[DONE] query sweep"
 
 # ============================================================
 # 4) EVAL (summary CSV)
-#   - stageA/stageB 제거
-#   - build 시간 3종 포함
+#   - drop stageA/stageB
+#   - include three build time metrics
 # ============================================================
 echo
 echo "================== [EVAL] =================="

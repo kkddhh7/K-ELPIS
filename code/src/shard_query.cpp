@@ -1,4 +1,4 @@
-// shard_query.cpp
+// Shard-aware query path for K-ELPIS.
 #include "shard_query.h"
 
 #include "Index.h"
@@ -21,7 +21,7 @@
 
 using std::size_t;
 
-// ---------- 유틸 ----------
+// ---------- Local helpers ----------
 static std::vector<float> read_f32_bin_(const std::string &path) {
     FILE *f = std::fopen(path.c_str(), "rb");
     if (!f)
@@ -86,12 +86,12 @@ static std::vector<uint32_t> read_u32_bin_(const std::string &path) {
     return buf;
 }
 
-// (shard, local_leaf) 유니크 키
+// Unique key for (shard, local_leaf).
 static inline uint64_t make_sl_key(uint32_t s, uint32_t l) {
     return (uint64_t(s) << 32) | uint64_t(l);
 }
 
-// ---------- 본체 ----------
+// ---------- Main entry ----------
 bool try_run_sharded_query(const char *index_root, const char *queries_path,
                            unsigned int queries_size, int D, unsigned int k, unsigned int ef,
                            unsigned int nprobes, unsigned int sprobes, const char *gt_bin_path,
@@ -99,14 +99,14 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
                            const char *cluster_recall_csv_path) {
     (void)sprobes;
     (void)global_leaf_of_point_path;
-    // -----[추가] GT 로드 -----
+    // ----- GT loading -----
     std::vector<uint32_t> gt;
     int gt_k = 0, gt_rows = 0;
     if (gt_bin_path) {
         struct stat st{};
         if (stat(gt_bin_path, &st) == 0 && st.st_size % sizeof(uint32_t) == 0) {
             size_t total_u32 = (size_t)st.st_size / sizeof(uint32_t);
-            gt_k = 10; // qx10 파일이면 10 (다르면 옵션으로)
+            gt_k = 10; // qx10 default (override via options if needed).
             if (total_u32 % (size_t)gt_k == 0) {
                 gt_rows = (int)(total_u32 / (size_t)gt_k);
                 gt.resize(total_u32);
@@ -121,7 +121,7 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
         }
     }
 
-    // -----[추가] CSV 로거 -----
+    // ----- CSV logger -----
     ClusterRecallLogger cr_logger;
     bool do_log_csv =
         (enable_cluster_recall && cluster_recall_csv_path && *cluster_recall_csv_path);
@@ -131,7 +131,7 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
             do_log_csv = false;
         }
     }
-    // 0) shards.meta 존재 여부 확인
+    // 0) Check for shards.meta.
     std::string root(index_root ? index_root : "");
     if (root.empty())
         return false;
@@ -140,10 +140,10 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
     std::string meta_path = root + "shards.meta";
     struct stat st_meta{};
     if (stat(meta_path.c_str(), &st_meta) != 0) {
-        return false; // 샤딩 레이아웃이 없으니 기존 경로로
+        return false; // No sharded layout; fall back to non-sharded path.
     }
 
-    // 1) shards.meta, centroids 로딩
+    // 1) Load shards.meta and centroids.
     std::vector<std::pair<std::string, size_t>> shards; // (path, count)
     if (!load_shards_meta_(meta_path, shards) || shards.empty()) {
         std::fprintf(stderr, "[ERR] shards.meta parse failed: %s\n", meta_path.c_str());
@@ -162,15 +162,15 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
         std::exit(1);
     }
 
-    // 항상: idmaps 로드 (로컬→전역 ID 매핑용)
+    // Always load idmaps (local-to-global id mapping).
     std::vector<std::vector<uint32_t>> idmaps(K);
     for (uint32_t c = 0; c < K; ++c) {
         idmaps[c] = read_u32_bin_(shards[c].first + "idmap.u32");
     }
 
-    // 선택: 리콜/CSV용 리소스는 옵션일 때만
+    // Optional: recall/CSV resources only when enabled.
     std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> gid2sl;
-    std::vector<LeafOfPointReader> lof_local; // 필요할 때만 할당
+    std::vector<LeafOfPointReader> lof_local; // Allocate only if needed.
     if (enable_cluster_recall) {
         lof_local.resize(K);
         for (uint32_t c = 0; c < K; ++c) {
@@ -186,7 +186,7 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
         }
     }
 
-    // 2) 샤드별 Index/QueryEngine 준비 (silent=true)
+    // 2) Prepare Index/QueryEngine per shard (silent=true).
     struct ShardCtx {
         std::string path;
         size_t count;
@@ -196,21 +196,21 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
     std::vector<ShardCtx> ctxs;
     ctxs.reserve(K);
     for (unsigned int c = 0; c < K; c++) {
-        Node::ResetStatics(); // static 변수 초기화 (num_leaf_node 등)
+        Node::ResetStatics(); // Reset static counters (num_leaf_node, etc.).
 
         Index *idx = Index::Read(const_cast<char *>(shards[c].first.c_str()), 1);
-        // GT/리콜은 샤드 단위보다는 전역 로깅이 적합하므로 여기선 생략
+        // GT/recall is logged globally rather than per-shard; keep shard engines silent.
         QueryEngine *qe = new QueryEngine(/*query_filename=*/nullptr, idx, ef, nprobes,
                                           /*parallel*/ false, /*nworker*/ 0,
                                           /*flatt*/ false, /*k*/ k, /*silent*/ true);
         if (gt_bin_path) {
-            // 선택: 샤드 엔진에도 GT 포인터를 넣고 싶다면 이 지점에서 setGroundTruth 호출 가능
-            // (보통 전역 리콜은 외부 CSV 로깅 루틴이 담당)
+            // Optional: set per-shard GT here if needed.
+            // Global recall is typically handled by the CSV logger.
         }
         ctxs.push_back({shards[c].first, shards[c].second, idx, qe});
     }
 
-    // 3) 쿼리 파일 열기 (한 벡터씩 스트리밍)
+    // 3) Open query file (stream one vector at a time).
     FILE *qf = std::fopen(queries_path, "rb");
     if (!qf) {
         std::fprintf(stderr, "Queries file %s not found!\n", queries_path);
@@ -226,10 +226,10 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
         std::exit(1);
     }
 
-    // 4) 루프: 라우팅(sprobes==0 → K), 샤드 검색, 전역 병합
+    // 4) Loop: route (sprobes==0 -> K), search shards, merge globally.
     std::vector<float> qvec(D);
     for (unsigned int qi = 0; qi < queries_size; ++qi) {
-        // 전역 상태
+        // Global state for this query.
         std::vector<std::pair<uint32_t, uint32_t>> selected_exact;
         std::unordered_set<uint64_t> seen_sl;
         if (do_log_csv) {
@@ -249,7 +249,7 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
         std::priority_queue<std::pair<float, uint32_t>>
             global_topk; // (dist, global_id), keep size<=k
 
-        // 1) centroid 거리 계산 후 전체 샤드 정렬
+        // 1) Compute centroid distances and sort shards.
         std::vector<std::pair<float, int>> dists;
         dists.reserve(K);
         for (unsigned int c = 0; c < K; c++) {
@@ -264,7 +264,7 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
             int sid = dists[si].second;
             auto &sc = ctxs[(size_t)sid];
 
-            // 이 샤드에서 뽑을 리프 수 = 남은 budget만큼(혹은 leaf_count로 clamp)
+            // Leaves to take from this shard = remaining budget (clamped by leaf_count).
             unsigned int take = std::min<unsigned int>(remaining, (unsigned int)sc.qe->leaf_count);
             if (take == 0)
                 break;
@@ -274,7 +274,7 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
             if (leaf_pairs_local.empty())
                 continue;
 
-            // 2) 이 샤드의 리프들을 순서대로 탐색하며 budget 소진
+            // 2) Search shard leaves in order while consuming budget.
             for (size_t li = 0; li < leaf_pairs_local.size() && remaining > 0; ++li) {
                 uint32_t leaf_id_local = leaf_pairs_local[li].first;
                 if (do_log_csv) {
@@ -290,7 +290,7 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
                 for (auto &pr : local_res) {
                     uint32_t local_pid = pr.second;
                     if (local_pid >= idmaps[(size_t)sid].size())
-                        continue; // 방어
+                        continue; // Guard against OOB.
                     uint32_t gid_global = idmaps[(size_t)sid][local_pid];
                     global_topk.emplace(pr.first, gid_global);
                     if (global_topk.size() > k)
@@ -309,7 +309,7 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
         }
         std::reverse(final.begin(), final.end());
 
-        // 출력 형식 유지 (거리 sqrt, ID 0-based)
+        // Preserve output format (sqrt distance, 0-based id).
         std::printf("----------%u-NN RESULTS----------- | 0 | visited nodes : \n", k);
         for (unsigned int i = 0; i < k; i++) {
             float d = (i < final.size()) ? std::sqrt(final[i].first)
@@ -327,7 +327,7 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
         std::printf("\n");
 
         if (do_log_csv && gt_k > 0 && !gt.empty() && (int)qi < gt_rows) {
-            // 선택 셋: (shard, local_leaf) 키로
+            // Selected set keyed by (shard, local_leaf).
             std::unordered_set<uint64_t> sel_set;
             sel_set.reserve(selected_exact.size() * 2);
             for (auto &p : selected_exact)
@@ -339,17 +339,17 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
 
             const uint32_t *row = &gt[(size_t)qi * (size_t)gt_k];
             for (int i = 0; i < gt_k; ++i) {
-                // GT는 0-based 글로벌ID로 가정
+                // Assume GT uses 0-based global ids.
                 uint32_t gid0 = row[i];
 
-                // 0-based 글로벌ID로 (shard, local_index) 찾기
+                // Map 0-based global id to (shard, local_index).
                 auto it = gid2sl.find(gid0);
                 if (it == gid2sl.end()) {
                     gt_sl.emplace_back(UINT32_MAX, UINT32_MAX);
                     continue;
                 }
                 uint32_t s = it->second.first;   // shard id
-                uint32_t li = it->second.second; // shard 내 로컬 포인트 index
+                uint32_t li = it->second.second; // Local point index in shard.
 
                 if (s >= K || li >= shards[s].second) {
                     gt_sl.emplace_back(UINT32_MAX, UINT32_MAX);
@@ -360,7 +360,7 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
                     continue;
                 }
 
-                // 그 GT 포인트가 속한 로컬 리프ID
+                // Local leaf id containing the GT point.
                 uint32_t lid_local = lof_local[s].data[li];
                 gt_sl.emplace_back(s, lid_local);
 
@@ -387,5 +387,5 @@ bool try_run_sharded_query(const char *index_root, const char *queries_path,
         cr_logger.close();
     // if (lof_ok)     lof_reader.close();
 
-    return true; // 샤드 경로에서 모두 처리했음
+    return true; // Sharded path handled the request.
 }

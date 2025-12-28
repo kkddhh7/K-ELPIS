@@ -10,19 +10,19 @@ set -euo pipefail
 #  - query wall time measured by /usr/bin/time and appended as [WALL] ... (sec)
 #  - summary_noshard.csv produced
 #
-# 실행:
+# Usage:
 #   ~/K-ELPIS/scripts/run_deep1m_noshard_build_query_eval.sh
 # ============================================================
 
 # -------------------------
-# 프로젝트 루트/바이너리
+# Project root/binary
 # -------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJ_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"              # ~/K-ELPIS
 BIN="${PROJ_ROOT}/code/Release/ELPIS"
 
 # -------------------------
-# 데이터 경로
+# Dataset paths
 # -------------------------
 DATASET_NAME="deep1M"
 DS_DIR="${HOME}/Data/${DATASET_NAME}"
@@ -34,33 +34,33 @@ GT10_DK2="${DS_DIR}/${DATASET_NAME}_gt_qx10_dk2.bin"
 GT100_IDS="${DS_DIR}/${DATASET_NAME}_gt_qx100_u32.bin"
 GT100_DK2="${DS_DIR}/${DATASET_NAME}_gt_qx100_dk2.bin"
 
-# eval (기존 경로 유지)
+# Eval (keep existing path)
 EVAL_PY="${HOME}/ELPIS_kmeans/eval/eval_recall_cli.py"
 
 # -------------------------
-# deep1M 메타
+# deep1M metadata
 # -------------------------
 N=1000000
 D=96
 LEAF_SIZE=$(( N / 10 ))   # 10%
 
 # -------------------------
-# 공통 파라미터
+# Common parameters
 # -------------------------
 M=16
 EFC=200
 EF=200
-KMEANS_K=1                # ✅ non-sharded
+KMEANS_K=1                # non-sharded
 TOPK_LIST=(10 100)
 
 # -------------------------
-# 출력 경로
+# Output path
 # -------------------------
 OUT_DIR="${PROJ_ROOT}/outputs/${DATASET_NAME}/k1_M${M}_efC${EFC}_ls10p"
 mkdir -p "${OUT_DIR}"
 
 # -------------------------
-# 입력 체크
+# Input checks
 # -------------------------
 for f in "${BASE_BIN}" "${QUERY_BIN}" \
          "${GT10_IDS}" "${GT10_DK2}" \

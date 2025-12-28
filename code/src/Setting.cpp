@@ -1,6 +1,4 @@
-// Setting.cpp
-// Created by zeraph on 23‏/1‏/2021.
-//
+// Index settings implementation.
 
 #include "Setting.h"
 
@@ -18,15 +16,15 @@ Setting::Setting(const char *index_path_hercules, const char *index_path_hnsw,
     this->efconstruction = efConstruction;
     this->M = M;
 
-    // ceil == partie entiere of a float + 1, or return the same number if its a int
+    // ceil(log10(max)) approximates decimal digits for the max value.
     float segment_ends_size = ceil(log10(
-        SHRT_MAX)); //shrt_max is max value of short int, return x s.t : 10^x = 32767 // 2bytes for shrt int
+        SHRT_MAX)); // SHRT_MAX ~ 32767.
     float split_value_size = ceil(
-        log10(INT_MAX) + 1); //int_max is max value of an int, 10^x = 2147483647 // 4bytes for int
+        log10(INT_MAX) + 1); // INT_MAX ~ 2,147,483,647.
 
     this->max_filename_size = 2 + 1 + 1 + 2 * (segment_ends_size) + 10 + split_value_size + 10 +
-                              ceil(log10(LONG_MAX)) + //for node id
-                              8 + 1;                  //nu,ber of punctuation marks + null char
+                              ceil(log10(LONG_MAX)) + // For node id.
+                              8 + 1;                  // Punctuation marks + null char.
 
     this->toString();
 }

@@ -1,6 +1,4 @@
-//
-// Created by zeraph on 23‏/1‏/2021.
-//
+// Buffer manager for in-memory/disk buffering.
 
 #ifndef herculesHNSW_BUFFERMANAGER_H
 #define herculesHNSW_BUFFERMANAGER_H

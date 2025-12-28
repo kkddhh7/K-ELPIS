@@ -114,19 +114,19 @@ for DATASET_NAME in "${DATASETS[@]}"; do
     echo "# [${DATASET_NAME}] KMEANS_K=${KMEANS_K}"
     echo "#######################################################"
 
-    # ✅ 인덱스는 여기로 "고정 저장" (남겨둘 디렉토리)
+    # Index is stored here (kept directory).
     INDEX_DIR="${OUT_BASE}/index_k${KMEANS_K}"
     mkdir -p "${INDEX_DIR}"
     INDEX_PATH="${INDEX_DIR}/"
 
-    # ✅ 로그/임시는 별도 (지워도 됨)
+    # Logs/temp are separate (safe to delete).
     WORK_DIR="${OUT_BASE}/_tmp_k${KMEANS_K}"
     rm -rf "${WORK_DIR}"
     mkdir -p "${WORK_DIR}"
     BUILD_LOG="${WORK_DIR}/build.log"
 
     # ---------------- BUILD ----------------
-    # 인덱스가 이미 있으면 빌드 스킵(원하면 항상 rebuild로 바꿔도 됨)
+    # Skip build if index exists (change to rebuild if desired).
     if [[ -f "${INDEX_DIR}/root.idx" ]] || [[ -f "${INDEX_DIR}/shards.meta" ]]; then
       echo "[SKIP BUILD] index exists: ${INDEX_DIR}"
       build_total_sec="NA"; kmeans_shard_sec="NA"; build_shard_indexes_sec="NA"
@@ -158,7 +158,7 @@ for DATASET_NAME in "${DATASETS[@]}"; do
     fi
     echo "[INFO] total leaves(gl) = ${TOTAL_LEAVES}  (nprobes: 1..${TOTAL_LEAVES})"
 
-    # ---------------- QUERY+EVAL (pred 즉시 삭제) ----------------
+    # ---------------- QUERY+EVAL (delete pred immediately) ----------------
     echo
     echo "================== [QUERY+EVAL] ${DATASET_NAME} K=${KMEANS_K} =================="
 
@@ -229,12 +229,12 @@ for DATASET_NAME in "${DATASETS[@]}"; do
         echo "${DATASET_NAME},${KMEANS_K},${TOPK},${NP},${TOTAL_LEAVES},${LEAF_SIZE},${M},${EFC},${EF},${build_total_sec},${kmeans_shard_sec},${build_shard_indexes_sec},${query_wall_sec},${strict},${tie},${INDEX_DIR}" \
           >> "${SUMMARY_CSV}"
 
-        # ✅ pred 즉시 삭제 (공간 절약)
+        # Delete pred immediately (save space).
         rm -f "${PRED_OUT}"
       done
     done
 
-    # ✅ 임시 디렉토리만 삭제 (인덱스는 유지)
+    # Delete temp directories only (keep index).
     rm -rf "${WORK_DIR}"
     echo "[DONE] tmp cleaned, index kept: ${INDEX_DIR}"
   done

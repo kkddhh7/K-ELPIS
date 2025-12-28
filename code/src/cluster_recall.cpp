@@ -1,4 +1,4 @@
-// cluster_recall.cpp
+// Cluster recall logging implementation.
 #include "cluster_recall.h"
 
 #include <cerrno>
@@ -133,7 +133,7 @@ bool ClusterRecallLogger::open(const std::string &path) {
 void ClusterRecallLogger::write_row(uint32_t qid, int hit, int num_selected_leaves) {
     if (!fp)
         return;
-    // 상세 컬럼은 비워 두되, CSV 형태는 유지
+    // Keep CSV shape but leave detail columns empty.
     std::fprintf(fp, "%u,%d,%d,,\n", qid, hit, num_selected_leaves);
 }
 
@@ -156,9 +156,9 @@ void ClusterRecallLogger::write_row_full_pairs(
     if (!fp)
         return;
     std::fprintf(fp, "%u,%d,%d,", qid, hit, num_selected_leaves);
-    fprint_pair_list(fp, selected_sl); // 예: 0:12|0:3|1:7 ...
+    fprint_pair_list(fp, selected_sl); // e.g. 0:12|0:3|1:7 ...
     std::fputc(',', fp);
-    fprint_pair_list(fp, gt_sl); // 예: 0:3|2:11|...
+    fprint_pair_list(fp, gt_sl); // e.g. 0:3|2:11|...
     std::fputc('\n', fp);
 }
 

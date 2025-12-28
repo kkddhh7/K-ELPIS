@@ -1,6 +1,4 @@
-//
-// Created by zeraph on 23‏/1‏/2021.
-//
+// Index structure and persistence for K-ELPIS.
 
 #ifndef herculesHNSW_INDEX_H
 #define herculesHNSW_INDEX_H
@@ -48,18 +46,18 @@ class Index {
 
     Node **getLeaves();
 
-    bool is_sharded() const;     // 현재는 단일 인덱스 → false
-    uint32_t num_leaves() const; // 전체 리프 개수
+    bool is_sharded() const;     // Single-index implementation.
+    uint32_t num_leaves() const; // Total leaf count.
     float compute_LB_EAPCA(const float *qvec,
-                           uint32_t global_leaf_id) const; // leaf 하한
+                           uint32_t global_leaf_id) const; // Leaf lower bound.
 
-    // 샤딩 관련(현재 더미로 둠; 단일 인덱스에서 호출되어도 안전하게 동작)
+    // Sharding helpers (stubs; safe to call in single-index mode).
     uint32_t num_shards() const;                    // 1
     uint32_t num_leaves_in_shard(uint32_t s) const; // s==0 ? num_leaves() : 0
     uint32_t global_leaf_id(uint32_t s,
                             uint32_t local_leaf) const; // s==0 ? local_leaf : UINT32_MAX
     float centroid_distance(const float *qvec,
-                            uint32_t shard_id) const; // 0.0f (더미)
+                            uint32_t shard_id) const; // 0.0f (stub).
     bool leaf_exists(uint32_t leaf_id) const;
     void set_current_shard_centroid(const float *c, int dim);
 

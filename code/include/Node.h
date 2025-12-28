@@ -1,6 +1,4 @@
-//
-// Created by zeraph on 24‏/1‏/2021.
-//
+// Node definitions and helpers for K-ELPIS.
 
 #ifndef herculesHNSW_NODE_H
 #define herculesHNSW_NODE_H

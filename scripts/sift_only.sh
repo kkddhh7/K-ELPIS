@@ -157,7 +157,7 @@ for KMEANS_K in $(seq "${KMIN}" "${KMAX}"); do
   fi
   echo "[INFO] total leaves(gl) = ${TOTAL_LEAVES}  (nprobes: 1..${TOTAL_LEAVES})"
 
-  # ---------------- QUERY+EVAL (pred 즉시 삭제) ----------------
+  # ---------------- QUERY+EVAL (delete pred immediately) ----------------
   echo
   echo "================== [QUERY+EVAL] ${DATASET_NAME} K=${KMEANS_K} =================="
 

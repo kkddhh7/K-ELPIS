@@ -1,6 +1,5 @@
-// Node.cpp
-// Created by zeraph on 24‏/1‏/2021.
-//
+// Tree node implementation for K-ELPIS.
+// Manages splits, buffers, and optional HNSW leaf graphs.
 
 #include "Node.h"
 
@@ -28,7 +27,7 @@ Node::~Node() {
     if (this->node_points)
         free(this->node_points);
 
-    // horizontal sketches (누수 방지)
+    // Horizontal sketches (avoid leaks).
     if (this->hs_node_segment_sketches) {
         for (int i = 0; i < this->num_hs_node_points; ++i) {
             free(this->hs_node_segment_sketches[i].indicators);
@@ -201,8 +200,9 @@ enum response Node::fileBufferInit() {
 void Node::leafToGraph(Index *index) {
 
     if (!this->is_hnswed) {
-        size_t *ids = nullptr;                           // NEW
-        ts_type **rec = this->getTSWithIDs(index, &ids); // NEW
+        size_t *ids = nullptr;
+        // Load series plus global ids to preserve label mapping.
+        ts_type **rec = this->getTSWithIDs(index, &ids);
         //ts_type **rec = this->getTS(index);
         if (rec != nullptr && ids != nullptr) {
             //since we copied value from buffered_file, we can free the memory
@@ -269,12 +269,12 @@ bool Node::clearFileBuffer(Index *index) {
         this->file_buffer->buffered_list = nullptr;
         this->file_buffer->buffered_list_size = 0;
 
-        // NEW: ID 버퍼도 함께 정리
+        // Also clear the ID buffer.
         if (this->file_buffer->ids_buffered_list != nullptr) {
             free(this->file_buffer->ids_buffered_list);
         }
         this->file_buffer->ids_buffered_list = nullptr;
-        this->file_buffer->ids_buffered_count = 0; // NEW
+        this->file_buffer->ids_buffered_count = 0;
     }
 
     return SUCCESS;
@@ -680,14 +680,14 @@ void Node::addTS(Index *index, const ts_type *timeseries, size_t global_id, bool
             exit(-1);
         }
 
-        // NEW: 전역 ID를 저장할 버퍼도 함께 준비
-        this->file_buffer->ids_buffered_list = // (hercules_file_buffer에 추가된 필드)
-            static_cast<size_t *>(malloc(sizeof(size_t) * max_leaf_size)); // NEW
-        if (this->file_buffer->ids_buffered_list == nullptr) {             // NEW
+        // Allocate buffer for global ids alongside the series buffer.
+        this->file_buffer->ids_buffered_list =
+            static_cast<size_t *>(malloc(sizeof(size_t) * max_leaf_size));
+        if (this->file_buffer->ids_buffered_list == nullptr) {
             cerr << "Error in Node.cpp: Could not allocate memory for ids_buffered_list." << endl;
             exit(-1);
         }
-        this->file_buffer->ids_buffered_count = 0; // NEW: 카운터 초기화
+        this->file_buffer->ids_buffered_count = 0;
     }
     this->file_buffer->buffered_list[idx] =
         (ts_type *)index->buffer_manager->current_record; //char to *float
@@ -702,8 +702,8 @@ void Node::addTS(Index *index, const ts_type *timeseries, size_t global_id, bool
     for (int i = 0; i < ts_length; ++i) {
         this->file_buffer->buffered_list[idx][i] = timeseries[i];
     }
-    this->file_buffer->ids_buffered_list[idx] = global_id; // NEW
-    this->file_buffer->ids_buffered_count++;               // NEW
+    this->file_buffer->ids_buffered_list[idx] = global_id;
+    this->file_buffer->ids_buffered_count++;
     ++this->file_buffer->buffered_list_size;
     if (!add_in_child)
         index->buffer_manager->current_count += ts_length;
@@ -937,7 +937,7 @@ ts_type **Node::getTS(Index *index) const {
     return ret;
 }
 
-// NEW: TS + ID를 같은 순서로 복구
+// Restore TS and IDs in the same order.
 ts_type **Node::getTSWithIDs(Index *index, size_t **out_ids) const {
     unsigned int ts_length = index->index_setting->timeseries_size;
     auto **ret = static_cast<ts_type **>(calloc(this->node_size, sizeof(ts_type *)));
@@ -954,7 +954,7 @@ ts_type **Node::getTSWithIDs(Index *index, size_t **out_ids) const {
 
     int pos = 0;
 
-    // 디스크로 flush된 구간 먼저 (항상 TS와 ID의 순서를 맞춘다)
+    // Read flushed-to-disk rows first (preserve TS/ID order).
     if (this->file_buffer && this->file_buffer->disk_count > 0) {
         char *full_filename = this->getBufferFullFileName(index); // .../<leafname>
         if (!full_filename) {
@@ -973,7 +973,7 @@ ts_type **Node::getTSWithIDs(Index *index, size_t **out_ids) const {
             return nullptr;
         }
 
-        // 사이드카 ID 파일
+        // Sidecar ID file.
         char id_filename[strlen(full_filename) + 5];
         sprintf(id_filename, "%s.ids", full_filename);
         FILE *id_file = fopen(id_filename, "rb");
@@ -1034,7 +1034,7 @@ ts_type **Node::getTSWithIDs(Index *index, size_t **out_ids) const {
         free(full_filename);
     }
 
-    // 메모리 버퍼에 남아있는 구간 (flush 안 된 최신분)
+    // Remaining in-memory buffer (not flushed yet).
     if (this->file_buffer && this->file_buffer->buffered_list_size > 0) {
         int idx = this->file_buffer->buffered_list_size;
         for (int i = 0; i < idx; ++i) {
@@ -1048,15 +1048,14 @@ ts_type **Node::getTSWithIDs(Index *index, size_t **out_ids) const {
                 *out_ids = nullptr;
                 return nullptr;
             }
-            // TS 복사
             memcpy(ret[pos], this->file_buffer->buffered_list[i], ts_length * sizeof(ts_type));
-            // NEW: 동일 인덱스의 ID 복구
+            // Restore the matching id for this row.
             ids[pos] = this->file_buffer->ids_buffered_list[i];
             ++pos;
         }
     }
 
-    // 안전 체크
+    // Sanity check.
     if (pos != (int)this->node_size) {
         fprintf(stderr, "Warn: getTSWithIDs count mismatch (pos=%d, node_size=%u)\n", pos,
                 this->node_size);
@@ -1130,7 +1129,6 @@ bool Node::deleteFileBuffer(Index *index) {
 }
 
 bool Node::flushFileBuffer(Index *index) {
-    //is this file flush properly out1/06_R_0_(160,192,0.738156)_9
     if (this->file_buffer->buffered_list_size > 0) {
 
         if (this->filename == nullptr) {
@@ -1153,21 +1151,20 @@ bool Node::flushFileBuffer(Index *index) {
             //return SUCCESS;
         }
 
-        // NEW: ID 사이드카 파일 열기 (same basename + ".ids")
-        char id_filename[PATH_MAX]; // NEW: 충분한 버퍼(필요시 PATH_MAX 포함하는 헤더 필요)
-        // NOTE: full_filename은 null-terminated임
-        snprintf(id_filename, sizeof(id_filename), "%s.ids", full_filename); // NEW
-        FILE *id_file = fopen(id_filename, "ab");                            // NEW: 바이너리 append
-        if (id_file == nullptr) {                                            // NEW
+        // Open ID sidecar file (<basename>.ids).
+        char id_filename[PATH_MAX]; // Buffer for "<full>.ids".
+        snprintf(id_filename, sizeof(id_filename), "%s.ids", full_filename);
+        FILE *id_file = fopen(id_filename, "ab");
+        if (id_file == nullptr) {
             fprintf(stderr, "Error in Index.cpp: Could not open id sidecar file %s. Reason = %s\n",
                     id_filename, strerror(errno));
-            fclose(ts_file);     // NEW
-            free(full_filename); // NEW
-            return FAILURE;      // NEW
+            fclose(ts_file);
+            free(full_filename);
+            return FAILURE;
         }
 
         int num_ts = this->file_buffer->buffered_list_size;
-        unsigned int ts_len = index->index_setting->timeseries_size; // NEW: 가독성
+        unsigned int ts_len = index->index_setting->timeseries_size;
 
         for (int idx = 0; idx < num_ts; ++idx) {
 
@@ -1177,21 +1174,21 @@ bool Node::flushFileBuffer(Index *index) {
                         "Error in Index.cpp: Could not "
                         "write the timeseries to file %s.\n",
                         full_filename);
-                fclose(id_file);     // NEW
-                fclose(ts_file);     // NEW
-                free(full_filename); // NEW
+                fclose(id_file);
+                fclose(ts_file);
+                free(full_filename);
                 return FAILURE;
             }
 
-            // NEW: 같은 순서로 전역 ID도 기록
-            size_t gid = this->file_buffer->ids_buffered_list[idx]; // NEW
-            if (fwrite(&gid, sizeof(size_t), 1, id_file) != 1) {    // NEW
+            // Write global ids in the same order as the series.
+            size_t gid = this->file_buffer->ids_buffered_list[idx];
+            if (fwrite(&gid, sizeof(size_t), 1, id_file) != 1) {
                 fprintf(stderr, "Error in Index.cpp: Could not write the id to file %s.\n",
                         id_filename);
-                fclose(id_file);     // NEW
-                fclose(ts_file);     // NEW
-                free(full_filename); // NEW
-                return FAILURE;      // NEW
+                fclose(id_file);
+                fclose(ts_file);
+                free(full_filename);
+                return FAILURE;
             }
         }
 
@@ -1200,21 +1197,21 @@ bool Node::flushFileBuffer(Index *index) {
                     "Error in index.cpp: Flushing node to disk.. "
                     "Could not close the filename %s. Reason = %s.\n",
                     full_filename, strerror(errno));
-            fclose(id_file);     // NEW
-            free(full_filename); // NEW
+            fclose(id_file);
+            free(full_filename);
             return FAILURE;
         }
-        if (fclose(id_file)) { // NEW
+        if (fclose(id_file)) {
             fprintf(stderr,
                     "Error in index.cpp: Flushing node to disk.. "
                     "Could not close the id filename %s. Reason = %s.\n",
                     id_filename, strerror(errno));
-            free(full_filename); // NEW
-            return FAILURE;      // NEW
+            free(full_filename);
+            return FAILURE;
         }
 
         this->file_buffer->disk_count += num_ts;
-        this->file_buffer->ids_disk_count += num_ts; // NEW: ID 디스크 카운터도 증가
+        this->file_buffer->ids_disk_count += num_ts;
 
         if (!this->clearFileBuffer(index)) {
             fprintf(stderr,
@@ -1295,10 +1292,10 @@ void Node::loadGraph(Index *index) {
         char *index_full_filename = this->getLeafGraphFullFileName(index);
 
         using HNSW = hnswlib::HierarchicalNSW<ts_type>;
-        // max_elements ← 이 리프의 실제 노드 수
+        // max_elements is this leaf's node size.
         size_t max_elements = static_cast<size_t>(this->node_size);
 
-        // M ← 빌드 때 사용했던 값(모르면 16이 보편적인 기본)
+        // M is the build-time value (default to 16 if unknown).
         size_t M = (index->index_setting->M > 0) ? (size_t)index->index_setting->M : 16;
 
         leafgraph = new HNSW(index->l2space, max_elements, M);

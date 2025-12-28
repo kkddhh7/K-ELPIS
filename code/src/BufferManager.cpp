@@ -1,6 +1,4 @@
-// BufferManager.cpp
-// Created by zeraph on 23‏/1‏/2021.
-//
+// Buffer manager implementation.
 
 #include "BufferManager.h"
 

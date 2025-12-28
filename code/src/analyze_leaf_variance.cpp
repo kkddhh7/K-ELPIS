@@ -1,30 +1,28 @@
 // analyze_leaf_variance.cpp
-// ------------------------------------------------------------
-// 사용법:
+// Estimate per-leaf variance metrics from HNSW vectors and leaf_of_point.
+//
+// Usage:
 //   ./analyze_leaf_variance <index_dir> <out_csv>
 //
-// 예:
+// Example:
 //   ./analyze_leaf_variance \
 //       /home/u-kdh/ELPIS_kmeans/deep1M_indexes/lp5/c1 \
 //       /home/u-kdh/ELPIS_kmeans/leaf_rel/lp5/deep1M_lp5_variance.csv
 //
-// index_dir 예시: ~/ELPIS_kmeans/deep1M_indexes/lp5/c1
+// index_dir example: ~/ELPIS_kmeans/deep1M_indexes/lp5/c1
 //   - root.idx
 //   - leaf_of_point.mmap
-//   - *.gl (각 leaf HNSW 그래프)
+//   - *.gl (per-leaf HNSW graph)
 //
-// 출력 CSV 컬럼:
-//   leaf_uid,segments,leaf_size,
-//   var_sum,var_mean,var_max
+// Output CSV columns:
+//   leaf_uid,segments,leaf_size,var_sum,var_mean,var_max
 //
 //  * leaf_uid     : Node::id (global leaf id)
-//  * segments     : node->num_node_points (세그먼트 개수)
-//  * leaf_size    : 해당 leaf 안의 포인트 수
-//  * var_sum      : Σ_j Var[x_j] (j=0..D-1, trace(cov))
+//  * segments     : node->num_node_points (segment count)
+//  * leaf_size    : number of points in the leaf
+//  * var_sum      : sum_j Var[x_j] (j=0..D-1, trace(cov))
 //  * var_mean     : var_sum / D
 //  * var_max      : max_j Var[x_j]
-//
-// ------------------------------------------------------------
 
 #include "Index.h"
 #include "Node.h"
@@ -44,7 +42,7 @@ using namespace std;
 
 static void usage(const char *prog) { cerr << "Usage: " << prog << " <index_dir> <out_csv>\n"; }
 
-// leaf_of_point.mmap 읽어서 global_id -> leaf_id 매핑 로드
+// Load global_id -> leaf_id mapping from leaf_of_point.mmap.
 static bool load_leaf_of_point(const std::string &path, std::vector<uint32_t> &out_leaf_of_point) {
     std::ifstream fin(path, std::ios::binary);
     if (!fin) {
@@ -81,22 +79,22 @@ int main(int argc, char **argv) {
     std::string index_dir = argv[1];
     std::string out_csv = argv[2];
 
-    // index_dir 끝에 / 없으면 추가
+    // Ensure trailing slash on index_dir.
     if (!index_dir.empty() && index_dir.back() != '/')
         index_dir.push_back('/');
 
-    // leaf_of_point.mmap 경로
+    // leaf_of_point.mmap path.
     std::string leaf_of_point_path = index_dir + "leaf_of_point.mmap";
 
-    // 1) leaf_of_point.mmap 로드
+    // 1) Load leaf_of_point.mmap.
     std::vector<uint32_t> leaf_of_point;
     if (!load_leaf_of_point(leaf_of_point_path, leaf_of_point)) {
         return 1;
     }
     const size_t N = leaf_of_point.size();
 
-    // 2) Index 로드
-    //    mode 값은 기존 쿼리에서 쓰던 것과 동일한 2 정도 사용 (in_memory=1)
+    // 2) Load index.
+    //    Use mode=2 as in existing queries (in_memory=1).
     char index_dir_cstr[4096];
     std::snprintf(index_dir_cstr, sizeof(index_dir_cstr), "%s", index_dir.c_str());
 
@@ -116,12 +114,12 @@ int main(int argc, char **argv) {
     const unsigned int D = index->index_setting->timeseries_size;
     cerr << "[INFO] timeseries dimension D = " << D << "\n";
 
-    // 3) leaf 목록 가져오기
+    // 3) Fetch leaf list.
     Node **leaves = index->getLeaves();
     const size_t num_leaves = static_cast<size_t>(Node::num_leaf_node);
     cerr << "[INFO] num_leaves = " << num_leaves << "\n";
 
-    // 4) 출력 파일 오픈
+    // 4) Open output file.
     std::ofstream fout(out_csv);
     if (!fout) {
         cerr << "[ERR] cannot open output csv: " << out_csv << "\n";
@@ -129,13 +127,13 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    // CSV 헤더
+    // CSV header.
     fout << "leaf_uid,segments,leaf_size,var_sum,var_mean,var_max\n";
 
     using hnswlib::HierarchicalNSW;
     using hnswlib::labeltype;
 
-    // 5) leaf별로 순회
+    // 5) Iterate over leaves.
     for (size_t li = 0; li < num_leaves; ++li) {
         Node *leaf = leaves[li];
         if (!leaf || !leaf->is_leaf)
@@ -144,7 +142,7 @@ int main(int argc, char **argv) {
         const uint32_t leaf_uid = static_cast<uint32_t>(leaf->id);
         const int segments = static_cast<int>(leaf->num_node_points);
 
-        // 이 leaf에 속한 global_id 모으기 (leaf_of_point == leaf_uid 인 것)
+        // Collect global ids belonging to this leaf (leaf_of_point == leaf_uid).
         std::vector<uint32_t> gids;
         gids.reserve(leaf->node_size);
 
@@ -156,12 +154,12 @@ int main(int argc, char **argv) {
 
         const size_t leaf_size = gids.size();
         if (leaf_size == 0) {
-            // 비어있으면 0으로 기록
+            // Empty leaf: write zeros.
             fout << leaf_uid << "," << segments << "," << 0 << ",0,0,0\n";
             continue;
         }
 
-        // HNSW 그래프 로드 (필요시)
+        // Load HNSW graph if needed.
         leaf->loadGraph(index);
         if (!leaf->leafgraph) {
             cerr << "[WARN] leaf " << leaf_uid << " has no leafgraph; skip.\n";
@@ -171,25 +169,25 @@ int main(int argc, char **argv) {
 
         auto *hnsw = reinterpret_cast<HierarchicalNSW<ts_type> *>(leaf->leafgraph);
 
-        // 1-pass로 sum, sum_sq 를 계산해서 분산 추정
+        // Estimate variance with a single pass over sum and sum_sq.
         std::vector<long double> sum(D, 0.0L);
         std::vector<long double> sum_sq(D, 0.0L);
 
         size_t count_ok = 0;
 
         for (uint32_t gid : gids) {
-            // HNSW에 저장된 벡터를 복사로 가져오기 (std::vector)
+            // Copy vector from HNSW (std::vector).
             std::vector<ts_type> v;
             try {
                 v = hnsw->template getDataByLabel<ts_type>(static_cast<labeltype>(gid));
             } catch (...) {
-                // label이 없을 수도 있으니까 스킵
+                // Skip if label is missing.
                 continue;
             }
             if (v.empty())
                 continue;
             if (v.size() != D) {
-                // 차원이 안 맞으면 스킵 (혹시 모를 이상 케이스 방지)
+                // Skip if dimension mismatch (guard against anomalies).
                 continue;
             }
 
@@ -207,7 +205,7 @@ int main(int argc, char **argv) {
             continue;
         }
 
-        // 분산 계산: Var[x_j] = E[x^2] - (E[x])^2
+        // Variance: Var[x_j] = E[x^2] - (E[x])^2.
         long double var_sum = 0.0L;
         long double var_max = 0.0L;
 
@@ -216,7 +214,7 @@ int main(int argc, char **argv) {
             long double m2 = sum_sq[d] / static_cast<long double>(count_ok);
             long double var = m2 - m * m;
             if (var < 0.0L)
-                var = 0.0L; // 수치오차 방지
+                var = 0.0L; // Avoid negative due to numeric error.
             var_sum += var;
             if (var > var_max)
                 var_max = var;

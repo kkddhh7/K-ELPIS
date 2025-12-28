@@ -4,28 +4,28 @@ import csv, sys, re, statistics
 from pathlib import Path
 
 """
-입력: cluster_recall_path로 생성된 CSV (leaf_lb_gt_full_*.csv)
-목표: 각 qid에 대해 Last-GT Rank 계산
+Input: CSV from cluster_recall_path (leaf_lb_gt_full_*.csv)
+Goal: compute Last-GT Rank per qid
 
-정의(네가 말한 것):
-- 실제 탐색한 leaf 순서대로 나열(selected_leaves)
-- GT가 들어있는 leaf들(gt_leaves)
-- selected_leaves에서 gt_leaves가 처음 등장하는 위치들을 구함(1-based)
-- 그 위치들의 최댓값 = Last-GT Rank
-- GT leaf가 하나도 선택되지 않았다면 Last-GT Rank = NA(또는 len(selected)+1 등으로 정의 가능)
+Definition:
+- selected_leaves in visit order
+- gt_leaves containing ground truth
+- find first occurrence positions in selected_leaves (1-based)
+- max of those positions = Last-GT Rank
+- if no GT leaf is selected, Last-GT Rank = NA (or len(selected)+1 by policy)
 """
 
 def parse_leaf_list(s: str):
-    # CSV에 "1 2 3" 또는 "[1,2,3]" 등 여러 포맷이 섞일 수 있으니 최대한 관대하게 파싱
+    # CSV may contain "1 2 3" or "[1,2,3]" formats; parse leniently.
     s = s.strip()
     if not s:
         return []
-    # 숫자만 뽑기
+    # Extract numbers only.
     nums = re.findall(r"-?\d+", s)
     out = []
     for n in nums:
         v = int(n)
-        if v < 0:  # -1 같은 값은 제외
+        if v < 0:  # Skip negative values like -1.
             continue
         out.append(v)
     return out
@@ -51,9 +51,8 @@ def main():
     rows_out = []
     with in_path.open("r", newline="") as f:
         reader = csv.DictReader(f)
-        # 필드명이 뭔지 모르니(너 코드의 recall_logger 포맷을 여기서 확정 못 함)
-        # 가능한 후보 이름들로 찾는다.
-        # 기대: qid, selected_leaves, gt_leaves
+        # Field names vary; detect likely columns.
+        # Expected: qid, selected_leaves, gt_leaves
         fieldnames = reader.fieldnames or []
         def pick(*cands):
             for c in cands:
@@ -83,7 +82,7 @@ def main():
         w.writerow(["qid", "last_gt_rank", "num_selected_leaves", "num_unique_gt_leaves"])
         w.writerows(rows_out)
 
-    # 간단 요약 출력
+    # Print a brief summary.
     vals = [x[1] for x in rows_out if x[1] != "NA"]
     vals_int = list(map(int, vals)) if vals else []
     if vals_int:

@@ -1,6 +1,5 @@
-// Index.cpp
-// Created by zeraph on 23‏/1‏/2021.
-//
+// Index storage and traversal for K-ELPIS.
+// Manages build/load, node tree, and buffer manager state.
 
 #include "Index.h"
 
@@ -29,7 +28,7 @@ Index::Index(char *index_path, unsigned int timeseries_size, double buffered_mem
     in_memory = 0;
     struct stat st{};
     if (stat(index_path, &st) == 0) {
-        // 이미 디렉토리 존재
+        // Directory already exists.
         std::cerr << "[WARN] Index directory already exists: " << index_path << std::endl;
     } else {
         if (mkdir(index_path, 0777) != 0) {
@@ -38,11 +37,11 @@ Index::Index(char *index_path, unsigned int timeseries_size, double buffered_mem
         }
     }
 
-    const char *suffix = "tmp/";                           // 길이 4
-    size_t need = strlen(index_path) + strlen(suffix) + 1; // +1은 널
+    const char *suffix = "tmp/";                           // Length 4.
+    size_t need = strlen(index_path) + strlen(suffix) + 1; // +1 for null.
     char *index_path_hercules = (char *)malloc(need);
     memcpy(index_path_hercules, index_path, strlen(index_path));
-    memcpy(index_path_hercules + strlen(index_path), suffix, strlen(suffix) + 1); // 널 포함
+    memcpy(index_path_hercules + strlen(index_path), suffix, strlen(suffix) + 1); // Include null.
     if (mkdir(index_path_hercules, 0777) != 0 && errno != EEXIST) {
         perror("mkdir tmp/");
         exit(1);
@@ -81,11 +80,12 @@ Index::Index(char *index_path, unsigned int timeseries_size, double buffered_mem
  \DO8 copy parent node ts(either they are on disk, in memory, or both), and route them to children
 \DO9 deallocate space occupied by parent's buffer filename and hercules_file_buffer, and delete it from buffer_file_map linkedlist
 
-   \main_idea_of_splitting maximize difference between QOS of parent and QOS of new children, hmmm basically we try to minimize QOS (len*(difference_between_minandmax_mean² + max_std²)) of leaves, so we select the splitting strategy giving the max diff between qos of parent and the avg qos of its two new children
+   \main_idea_of_splitting maximize the difference between parent and child QoS. We
+   minimize QoS = len * ((max_mean - min_mean)^2 + max_std^2) for leaves by
+   selecting the split that maximizes the parent-to-children QoS gap.
 <br> <b>range=Qos</b>
  * */
 void Index::buildIndexFromBinaryData(char *dataset, file_position_type dataset_size) {
-    // Record start time
     auto start = std::chrono::high_resolution_clock::now();
     if (this->index_setting->cluster_recall && this->index_setting->leaf_of_point_path &&
         this->index_setting->corpus_size_N > 0) {
@@ -162,7 +162,6 @@ void Index::buildIndexFromBinaryData(char *dataset, file_position_type dataset_s
         exit(-1);
     }
 
-    // Record end time
     auto finish = std::chrono::high_resolution_clock::now();
     std::chrono::duration<double> elapsed = finish - start;
     this->time_stats->index_building_time = elapsed.count();
@@ -184,10 +183,9 @@ void Index::buildIndexFromBinaryData(char *dataset, file_position_type dataset_s
         </ul>
  <li>IF leaf node has exceed number of permitted ts to save, we split the into two leaf</li></ol>
 
-   \main_idea_of_splitting maximize difference between QOS of parent and QOS of new children,
-   hmmm basically we try to minimize QOS (len*(difference_between_minandmax_mean² + max_std²)) of leaves,
-   so we select the splitting strategy giving the max diff between qos of parent and the avg qos of
-   its two new children
+   \main_idea_of_splitting maximize the difference between parent and child QoS. We
+   minimize QoS = len * ((max_mean - min_mean)^2 + max_std^2) for leaves by
+   selecting the split that maximizes the parent-to-children QoS gap.
 <br> <b>range=Qos</b>
 
         */
@@ -207,8 +205,8 @@ bool Index::insertTS(ts_type *ts_new) {
 
         node->updateStatistics(ts_new);
 
-        size_t gid = this->global_id_counter++;                               // NEW: 전역 ID 생성
-        node->addTS(this, ts_new, /*global_id=*/gid, /*add_in_child=*/false); // NEW
+        size_t gid = this->global_id_counter++; // Assign global id.
+        node->addTS(this, ts_new, /*global_id=*/gid, /*add_in_child=*/false);
 
         if (node->node_size >= this->index_setting->max_leaf_size) {
             node_split_policy curr_node_split_policy;
@@ -501,16 +499,16 @@ bool Index::insertTS(ts_type *ts_new) {
             //         node->right_child->addTS(this,ts_list[idx], true);
             //     }
             // }
-            // 재분배는 실제 노드 크기(node_size) 만큼만 수행
-            for (unsigned int idx = 0; idx < node->node_size; ++idx) { // NEW
+            // Repartition only up to the actual node size.
+            for (unsigned int idx = 0; idx < node->node_size; ++idx) {
                 if (node->node_split_policy_route_to_left(ts_list[idx])) {
                     node->left_child->updateStatistics(ts_list[idx]);
                     node->left_child->addTS(this, ts_list[idx], /*global_id=*/ids[idx],
-                                            /*add_in_child=*/true); // NEW
+                                            /*add_in_child=*/true);
                 } else {
                     node->right_child->updateStatistics(ts_list[idx]);
                     node->right_child->addTS(this, ts_list[idx], /*global_id=*/ids[idx],
-                                             /*add_in_child=*/true); // NEW
+                                             /*add_in_child=*/true);
                 }
             }
             /*
@@ -634,7 +632,7 @@ Index::Index(char *root_directory, unsigned int mode) {
     this->time_stats->index_building_time = 0;
     this->time_stats->querying_time = 0;
 
-    // 1) 인덱스 루트로 이동 (상대경로 의존 코드 호환)
+    // Move into index root (keeps relative-path behavior).
     struct stat st{};
     if (stat(root_directory, &st) != 0 || !S_ISDIR(st.st_mode)) {
         fprintf(stderr, "Index directory not found: %s\n", root_directory);
@@ -646,7 +644,7 @@ Index::Index(char *root_directory, unsigned int mode) {
     }
     std::cout << "[Loading Index] path : " << root_directory << std::endl;
 
-    // 안전하게 'root.idx' 경로 구성
+    // Build root.idx path safely.
     std::string idx_path = std::string(root_directory) +
                            (std::string(root_directory).back() == '/' ? "" : "/") + "root.idx";
     std::cerr << idx_path << std::endl;
@@ -677,7 +675,7 @@ Index::Index(char *root_directory, unsigned int mode) {
     this->l2space = new hnswlib::L2Space(index_setting->timeseries_size);
     this->ef = 200;
 
-    // 2) static 카운터 리셋 (중요!)
+    // Reset static counters (important).
     Node::num_leaf_node = 0;
     Node::num_internal_node = 0;
 
@@ -723,15 +721,15 @@ Node **Index::getLeaves() {
 
  * */
 
-// Index.cpp 맨 아래쪽(또는 적절한 위치)에 구현 추가
+// Sharding API stubs (single-index implementation).
 
 bool Index::is_sharded() const {
-    // 현재 구조는 단일 인덱스이므로 false
+    // Single-index implementation.
     return false;
 }
 
 uint32_t Index::num_leaves() const {
-    // 프로젝트 전역 리프 카운터 사용
+    // Use the global leaf counter.
     return static_cast<uint32_t>(Node::num_leaf_node);
 }
 
@@ -753,16 +751,16 @@ float Index::compute_LB_EAPCA(const float *qvec, uint32_t global_leaf_id) const 
     if (!leaf)
         return 0.0f;
 
-    // Node API 가 비-const이므로 const_cast 사용 (임시 워크어라운드)
+    // Node API is non-const; use const_cast as a temporary workaround.
     ts_type *qts = const_cast<ts_type *>(reinterpret_cast<const ts_type *>(qvec));
     querying_stats dummy{};
     return leaf->calculate_node_min_distance(const_cast<Index *>(this), qts, dummy);
 }
 
-// ===== 샤딩 관련(더미) =====
+// Sharding-related stubs.
 
 uint32_t Index::num_shards() const {
-    return 1; // 단일 인덱스
+    return 1; // Single index.
 }
 
 uint32_t Index::num_leaves_in_shard(uint32_t s) const { return (s == 0) ? num_leaves() : 0u; }
@@ -771,7 +769,6 @@ uint32_t Index::global_leaf_id(uint32_t s, uint32_t local_leaf) const {
     return (s == 0) ? local_leaf : UINT32_MAX;
 }
 
-// Index.cpp
 bool Index::leaf_exists(uint32_t leaf_id) const {
     return findLeafById_(first_node, leaf_id) != nullptr;
 }
@@ -789,7 +786,7 @@ float Index::centroid_distance(const float *qvec, uint32_t /*shard_id*/) const {
             double d = (double)qvec[i] - (double)current_shard_centroid_[i];
             acc += d * d;
         }
-        return (float)acc; // 필요시 sqrt(acc)로 변경
+        return (float)acc; // Use sqrt(acc) if you need Euclidean distance.
     }
     return 0.0f;
 }

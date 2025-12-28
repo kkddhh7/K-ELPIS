@@ -1,6 +1,4 @@
-//
-// Created by zeraph on 23‏/1‏/2021.
-//
+// Index settings and runtime configuration.
 
 #ifndef herculesHNSW_SETTING_H
 #define herculesHNSW_SETTING_H
@@ -23,10 +21,10 @@ class Setting {
     unsigned short max_filename_size;
     int efconstruction;
     int M;
-    bool cluster_recall = false;               // 기능 ON/OFF
-    const char *leaf_of_point_path = nullptr;  // point→leaf mmap 파일 경로
-    const char *cluster_recall_path = nullptr; // CSV 경로 (null이면 CSV 생략)
-    uint32_t corpus_size_N = 0;                // 전체 포인트 수 (N)
+    bool cluster_recall = false;               // Enable/disable cluster recall.
+    const char *leaf_of_point_path = nullptr;  // Path to point-to-leaf mmap file.
+    const char *cluster_recall_path = nullptr; // CSV path (null to skip).
+    uint32_t corpus_size_N = 0;                // Total number of points (N).
 };
 
 #endif //herculesHNSW_SETTING_H

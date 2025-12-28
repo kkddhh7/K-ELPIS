@@ -10,10 +10,10 @@ DATASETS=(deep1M deep10M sift1M gist1M)
 KMIN=1
 KMAX=10
 
-# ✅ Last-GT Rank는 "탐색한 leaf 순서"가 필요하므로 nprobes를 무엇으로 할지 정해야 함
-#    - 네 실험 그대로 "NP=1..TOTAL_LEAVES"도 가능 (매우 오래 걸림)
-#    - 보통은 "recall@10=0.9 달성 NP" 같은 특정 NP만 뽑아서 돌리는 걸 추천
-# 여기서는 일단 예시로 NP_LIST를 고정값 하나만 둔다 (원하면 늘려)
+# Last-GT Rank needs the leaf visit order, so choose nprobes accordingly.
+#   - You can sweep "NP=1..TOTAL_LEAVES" (very slow).
+#   - Usually pick specific NP values (e.g., achieving recall@10=0.9).
+# Here we use a single example NP_LIST value (expand if needed).
 NP_LIST=(50)
 
 TOPK=10
@@ -47,9 +47,9 @@ for DS in "${DATASETS[@]}"; do
     INDEX_DIR="${OUT_BASE}/index_k${K}"
     [[ -d "${INDEX_DIR}" ]] || { echo "[WARN] missing index dir: ${INDEX_DIR} (skip)"; continue; }
 
-    # leaf_of_point.mmap 존재 체크 (샤딩이면 s*/leaf_of_point.mmap이 있을 수 있음)
+    # Check for leaf_of_point.mmap (shards may store it under s*/leaf_of_point.mmap).
     if [[ ! -f "${INDEX_DIR}/leaf_of_point.mmap" ]]; then
-      # 샤딩이면 shard별로 있을 수도 있으니, 하나라도 있는지 체크
+      # If sharded, check whether any shard contains it.
       if ! find "${INDEX_DIR}" -maxdepth 2 -type f -name "leaf_of_point.mmap" | grep -q .; then
         echo "[WARN] no leaf_of_point.mmap under ${INDEX_DIR} (skip)"
         continue
