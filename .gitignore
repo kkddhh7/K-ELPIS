@@ -1,0 +1,53 @@
+# =========================
+# Outputs / experiment logs
+# =========================
+outputs/
+
+# =========================
+# Build artifacts (CMake)
+# =========================
+code/Release/
+code/build-*/
+code/**/CMakeFiles/
+code/**/CMakeCache.txt
+code/**/cmake_install.cmake
+code/**/Makefile
+code/**/compile_commands.json
+code/**/*.o
+code/**/*.a
+code/**/*.so
+code/**/*.d
+code/**/*.obj
+code/**/*.exe
+code/**/logCMAKE.log
+code/**/InstallScripts.json
+code/**/pkgRedirects/
+
+# =========================
+# OS / editor junk
+# =========================
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# =========================
+# Python cache (scripts)
+# =========================
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+
+# =========================
+# Large datasets / binaries (optional)
+# =========================
+*.bin
+*.fvecs
+*.ivecs
+*.hdf5
+*.h5
