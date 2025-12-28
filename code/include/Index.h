@@ -58,6 +58,7 @@ class Index {
                             uint32_t local_leaf) const; // s==0 ? local_leaf : UINT32_MAX
     float centroid_distance(const float *qvec,
                             uint32_t shard_id) const; // 0.0f (stub).
+    // TODO: Unused in current build; keep until callers are confirmed.
     bool leaf_exists(uint32_t leaf_id) const;
     void set_current_shard_centroid(const float *c, int dim);
 

@@ -1,5 +1,6 @@
 // analyze_leaf_variance.cpp
 // Estimate per-leaf variance metrics from HNSW vectors and leaf_of_point.
+// TODO: Not built by default; consider gating behind KELPIS_EXPERIMENTAL.
 //
 // Usage:
 //   ./analyze_leaf_variance <index_dir> <out_csv>

@@ -1,5 +1,6 @@
 // analyze_leaf_aabb.cpp
 // Analyze per-leaf AABB bounds and overlap metrics for HNSW leaf graphs.
+// TODO: Not built by default; consider gating behind KELPIS_EXPERIMENTAL.
 //
 // Usage:
 //   ./analyze_leaf_aabb <index_dir> <out_prefix> [dim]

@@ -77,6 +77,8 @@ pqueue_t *pqueue_init(size_t n, pqueue_cmp_pri_f cmppri, pqueue_get_pri_f getpri
  */
 void pqueue_free(pqueue_t *q);
 
+// TODO: Unused helper APIs (pqueue_size/change_priority/remove/peek/peek_pos/print/is_valid).
+// Keep for completeness of the embedded library until external usage is confirmed.
 /**
  * return the size of the queue.
  * @param q the queue
@@ -140,16 +142,6 @@ void *pqueue_peek_pos(pqueue_t *q, size_t pos);
  * @param the callback function to print the entry
  */
 void pqueue_print(pqueue_t *q, FILE *out, pqueue_print_entry_f print);
-
-/**
- * dump the queue and it's internal structure
- * @internal
- * debug function only
- * @param q the queue
- * @param out the output handle
- * @param the callback function to print the entry
- */
-void pqueueu_dump(pqueue_t *q, FILE *out, pqueue_print_entry_f print);
 
 /**
  * checks that the pq is in the right order, etc

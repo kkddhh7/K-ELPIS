@@ -91,6 +91,7 @@ class Node {
 
     response fileBufferInit();
 
+    // TODO: Unused in current build; keep for debug until callers are confirmed.
     void leafToString(unsigned int i);
 
     void internalToString();
@@ -117,6 +118,7 @@ class Node {
     bool getOrInitFileBuffer(Index *pIndex);
     ~Node();
 
+    // TODO: Unused in current build; keep until any callers are restored.
     ts_type **getTS(Index *pIndex) const;
 
     ts_type **getTSWithIDs(Index *index, size_t **out_ids) const;
@@ -177,12 +179,11 @@ struct hercules_file_buffer {
     int ids_disk_count;
 };
 void calc_mean_stdev(ts_type *series, int start, int end, ts_type *mean, ts_type *stdev);
-void calc_mean_stdev_per_segment(ts_type *series, short *segments, ts_type *means, ts_type *stdevs,
-                                 int size);
 #ifdef __SSE__
 void calc_mean_stdev_SIMD(ts_type *series, int start, int end, ts_type *mean, ts_type *stdev);
 __m128 masked_read(int d, const float *x);
 __m256 masked_read_8(int d, const float *x);
+// TODO: Unused in current build; keep until SIMD call sites are reintroduced.
 void calc_mean_stdev_per_segment_SIMD(ts_type *series, short *segments, ts_type *means,
                                       ts_type *stdevs, int size);
 #endif

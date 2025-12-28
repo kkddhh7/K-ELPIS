@@ -103,6 +103,7 @@ class QueryEngine {
 
     std::vector<std::pair<uint32_t, float>> last_selected_leaf_pairs_;
 
+    // TODO: Unused in current build; keep for single-query path until wired in.
     bool
     searchSingle(ts_type *query_ts, unsigned int k, unsigned int nprobes,
                  std::vector<std::pair<float, uint32_t>> &out_ids_and_dists,
@@ -111,6 +112,7 @@ class QueryEngine {
 
     unsigned int leaf_count = 0;
 
+    // TODO: Accessors below are unused in current build; keep for profiling hooks.
     double routing_sec_sum = 0.0;
     double hnsw_sec_sum = 0.0;
     double merge_sec_sum = 0.0;
@@ -137,6 +139,7 @@ class QueryEngine {
 
     inline void setDumpConfig(const DumpConfig &c) { dump_cfg_ = c; }
     void dump_all_leaves_lb_eapca(uint32_t qid, const float *qvec);
+    // TODO: Unused in current build; keep for debugging dumps until CLI exposes it.
     void dump_all_shard_centroid_dists(uint32_t qid, const float *qvec);
     void dump_all_shard_leaf_lb(uint32_t qid, const float *qvec);
 
